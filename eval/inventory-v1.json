@@ -1,0 +1,11 @@
+{
+  "id": "stock-duplicate-cancel",
+  "split": "development",
+  "revision": "83fff35db75b3f1b7102757d68caa92bf0c7bce5",
+  "base_hash": "25a0dd80dff532c3f005aeb188744323fade8d37ae2bfd878522f473c17dd285",
+  "manifest_sha256": "5c7df66dd5060263b58a6aa0510caa884110751291a1db731bbf26df93d2667a",
+  "template": "inventory-repair-v1",
+  "template_sha256": "9472997ba798e7c58d3f2c1490c38b2d92f2cbcc31e46306c365727a88ca04c6",
+  "visible_sha256": "56ba05134c2e753d1c8a82988d61259b2ab065ddb8e325fc22ce4dd0c0e0a170",
+  "behavior_sha256": "60d8d9b88d44b1651609b4a9bae238adfa7bf461ad7bbb8664523bdaba93da00"
+}

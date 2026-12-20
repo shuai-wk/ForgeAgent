@@ -50,3 +50,31 @@ def test_binding_and_revocation():
     ]:
         with pytest.raises(ValidationError):
             RunRequest.model_validate(request.model_dump() | extra)
+
+
+async def test_issue_consumption_is_bound_and_single_use(monkeypatch):
+    from forgeagent.runner import service
+    from forgeagent.runner.protocol import Prepare, SessionInfo
+    from forgeagent.runner.workspace import RunError
+
+    monkeypatch.setattr(service, "image_id", lambda: "sha256:" + "a" * 64)
+    invocations = []
+
+    async def unavailable(grant, folder, **kwargs):
+        invocations.append(grant.operation_id)
+        raise RunError("RUNNER_UNAVAILABLE")
+
+    monkeypatch.setattr(service, "execute", unavailable)
+    session = service.Session(SessionInfo(project_id=uuid4(), task_id=uuid4()))
+    cmd = Prepare(
+        stage="baseline", base_hash=session.base.hash, workspace_hash=session.base.hash, patch=""
+    )
+    issued = session.issue(cmd)
+    with pytest.raises(RunError, match="RUNNER_GRANT_INVALID"):
+        await session.consume(issued.model_copy(update={"task_id": uuid4()}))
+    assert not invocations
+    with pytest.raises(RunError, match="RUNNER_UNAVAILABLE"):
+        await session.consume(issued)
+    with pytest.raises(RunError, match="RUNNER_GRANT_INVALID"):
+        await session.consume(issued)
+    assert invocations == [issued.operation_id]

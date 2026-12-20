@@ -1,4 +1,4 @@
-name: phase-zero
+name: forgeagent
 on: [push, pull_request]
 permissions:
   contents: read

@@ -1,0 +1,7 @@
+{
+  "action": "replace",
+  "file": "inventory.py",
+  "intent": "Ignore repeated cancellation of an already cancelled order.",
+  "before": "    order.cancelled = True",
+  "after": "    if order.cancelled:\n        return available\n    order.cancelled = True"
+}

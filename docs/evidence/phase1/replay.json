@@ -1,0 +1,200 @@
+{
+  "task_id": "ed4ba3bc-d138-49ed-96cc-449da283b7ca",
+  "started_at": "2026-12-20T13:48:59.461875+00:00",
+  "mode": "replay",
+  "case": "stock-duplicate-cancel",
+  "normal": false,
+  "instruction": "修复同一订单重复取消时库存被多次退回的问题，保留首次取消行为。",
+  "revision": "83fff35db75b3f1b7102757d68caa92bf0c7bce5",
+  "test_profile": "inventory-pytest-v1",
+  "model": {
+    "provider": "replay",
+    "model": "script-v1",
+    "window": 8192,
+    "max_output": 1024,
+    "temperature": 0.0,
+    "timeout_s": 60.0,
+    "price_version": "offline",
+    "input_per_million": "0",
+    "output_per_million": "0"
+  },
+  "limits": {
+    "calls": 12,
+    "usd": "0",
+    "reads": 3,
+    "patches": 3,
+    "tests": 8,
+    "seconds": 600
+  },
+  "template": "inventory-repair-v1",
+  "template_sha256": "9472997ba798e7c58d3f2c1490c38b2d92f2cbcc31e46306c365727a88ca04c6",
+  "manifest_sha256": "5c7df66dd5060263b58a6aa0510caa884110751291a1db731bbf26df93d2667a",
+  "langgraph": "1.3.5",
+  "uv_lock_sha256": "ec3316877cf55c125f04d65cafd7dac3cae1eb6b68c18f7af175b165ada78bf2",
+  "scope": "controlled inventory only; provider charges are conservative estimates",
+  "fixture_sha256": "4d46ab29696b9fdae8178ea54169e8b93144872b5d9e7403c24173f86848e4fe",
+  "trace": [
+    {
+      "stage": "reproduce",
+      "elapsed_ms": 2405
+    },
+    {
+      "stage": "read",
+      "file": "inventory.py",
+      "start": 1,
+      "end": 15,
+      "elapsed_ms": 0
+    },
+    {
+      "stage": "decide",
+      "prompt_hash": "2a4bd0990aba80a8eecd7de6e457fb60742f834881448223a36de5cb738418b5",
+      "elapsed_ms": 0
+    },
+    {
+      "stage": "candidate",
+      "round": 1,
+      "elapsed_ms": 2906
+    },
+    {
+      "stage": "verify",
+      "elapsed_ms": 3078
+    },
+    {
+      "stage": "acceptance",
+      "elapsed_ms": 2218
+    },
+    {
+      "stage": "verified"
+    }
+  ],
+  "tests": [
+    {
+      "stage": "baseline",
+      "grant": {
+        "project_id": "f7aa3033-01e3-4e0e-a6ac-7dedf7138888",
+        "task_id": "ed4ba3bc-d138-49ed-96cc-449da283b7ca",
+        "attempt_no": 1,
+        "operation_id": "8bfd7dc2-ac34-467e-bd86-bf708dc1acca",
+        "revision": "83fff35db75b3f1b7102757d68caa92bf0c7bce5",
+        "workspace_hash": "25a0dd80dff532c3f005aeb188744323fade8d37ae2bfd878522f473c17dd285",
+        "test_profile_id": "inventory-pytest-v1",
+        "image": "sha256:11304cd167a2186b26b45f4aba4a9637cb0d736a4a47abc0a1ae93272591a92e",
+        "suite": "baseline",
+        "expires_at": "2026-12-20T13:49:59.890415Z"
+      },
+      "patch_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "verdict": {
+        "result": "REPRODUCED",
+        "collected": 3,
+        "passed": 2,
+        "failed": [
+          "test_inventory.py::InventoryTests::test_duplicate_cancel"
+        ],
+        "exit_code": 1
+      },
+      "elapsed_ms": 2015
+    },
+    {
+      "stage": "candidate",
+      "grant": {
+        "project_id": "f7aa3033-01e3-4e0e-a6ac-7dedf7138888",
+        "task_id": "ed4ba3bc-d138-49ed-96cc-449da283b7ca",
+        "attempt_no": 1,
+        "operation_id": "85a904e7-4bb9-463a-a7ba-3d3e57faee2d",
+        "revision": "83fff35db75b3f1b7102757d68caa92bf0c7bce5",
+        "workspace_hash": "a8b963665e91c20543a5e06b556213de87e076c893dbc2fd586539d3a418aaf8",
+        "test_profile_id": "inventory-pytest-v1",
+        "image": "sha256:11304cd167a2186b26b45f4aba4a9637cb0d736a4a47abc0a1ae93272591a92e",
+        "suite": "visible",
+        "expires_at": "2026-12-20T13:50:01.907259Z"
+      },
+      "patch_hash": "42573a19e6ba961422d83a294fce445dd763d1a09e7f97068660d8c87fdf0ff7",
+      "verdict": {
+        "result": "PASSED",
+        "collected": 3,
+        "passed": 3,
+        "failed": [],
+        "exit_code": 0
+      },
+      "elapsed_ms": 2906
+    },
+    {
+      "stage": "verify",
+      "grant": {
+        "project_id": "f7aa3033-01e3-4e0e-a6ac-7dedf7138888",
+        "task_id": "ed4ba3bc-d138-49ed-96cc-449da283b7ca",
+        "attempt_no": 1,
+        "operation_id": "3112af46-f2aa-4223-9c0f-77f3d73c83e4",
+        "revision": "83fff35db75b3f1b7102757d68caa92bf0c7bce5",
+        "workspace_hash": "a8b963665e91c20543a5e06b556213de87e076c893dbc2fd586539d3a418aaf8",
+        "test_profile_id": "inventory-pytest-v1",
+        "image": "sha256:11304cd167a2186b26b45f4aba4a9637cb0d736a4a47abc0a1ae93272591a92e",
+        "suite": "visible",
+        "expires_at": "2026-12-20T13:50:04.814482Z"
+      },
+      "patch_hash": "42573a19e6ba961422d83a294fce445dd763d1a09e7f97068660d8c87fdf0ff7",
+      "verdict": {
+        "result": "PASSED",
+        "collected": 3,
+        "passed": 3,
+        "failed": [],
+        "exit_code": 0
+      },
+      "elapsed_ms": 3078
+    },
+    {
+      "stage": "acceptance",
+      "grant": {
+        "project_id": "f7aa3033-01e3-4e0e-a6ac-7dedf7138888",
+        "task_id": "ed4ba3bc-d138-49ed-96cc-449da283b7ca",
+        "attempt_no": 1,
+        "operation_id": "9c581548-385e-488c-8a72-69985b0e2a85",
+        "revision": "83fff35db75b3f1b7102757d68caa92bf0c7bce5",
+        "workspace_hash": "a8b963665e91c20543a5e06b556213de87e076c893dbc2fd586539d3a418aaf8",
+        "test_profile_id": "inventory-pytest-v1",
+        "image": "sha256:11304cd167a2186b26b45f4aba4a9637cb0d736a4a47abc0a1ae93272591a92e",
+        "suite": "acceptance",
+        "expires_at": "2026-12-20T13:50:07.887695Z"
+      },
+      "patch_hash": "42573a19e6ba961422d83a294fce445dd763d1a09e7f97068660d8c87fdf0ff7",
+      "verdict": {
+        "result": "PASSED",
+        "collected": 2,
+        "passed": 2,
+        "failed": [],
+        "exit_code": 0
+      },
+      "elapsed_ms": 2218
+    }
+  ],
+  "calls": [
+    {
+      "request_id": "8d704c39-e09f-4b1b-9422-92b6e8ba3c00",
+      "project_id": "f7aa3033-01e3-4e0e-a6ac-7dedf7138888",
+      "task_id": "ed4ba3bc-d138-49ed-96cc-449da283b7ca",
+      "logical_id": "bb0cbe89-9016-4c56-9f97-97bd62b08327",
+      "attempt": 1,
+      "provider": "replay",
+      "model": "script-v1",
+      "price_version": "offline",
+      "prompt_version": "inventory-repair-v1",
+      "config_hash": "7f4e3c9848edd6acfa64a8efd996d4fb090a5c6f3515e9ec2bf9912577cae757",
+      "reserved_input": 1360,
+      "reserved_output": 1024,
+      "reserved_cost": "0E-9",
+      "status": "SETTLED",
+      "error": null,
+      "elapsed_ms": 0,
+      "input_tokens": 1232,
+      "output_tokens": 261,
+      "estimated_usd": "0E-9"
+    }
+  ],
+  "unknown_charges": 0,
+  "elapsed_ms": 10703,
+  "status": "SUCCEEDED",
+  "patch_sha256": "42573a19e6ba961422d83a294fce445dd763d1a09e7f97068660d8c87fdf0ff7",
+  "files": [
+    "inventory.py"
+  ]
+}

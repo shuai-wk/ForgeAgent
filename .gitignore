@@ -13,3 +13,5 @@ __pycache__/
 !.env.example
 build/
 dist/
+.forgeagent/
+/fa-*/

@@ -82,6 +82,13 @@ class OpenAICompatible:
         key = os.getenv("FORGEAGENT_MODEL_KEY")
         if not key or not key.strip():
             raise GatewayError("MISSING_KEY")
+        deepseek = self.origin == "https://api.deepseek.com"
+        endpoint = "/chat/completions" if deepseek else "/v1/chat/completions"
+        options: dict[str, object] = (
+            {"max_tokens": profile.max_output, "thinking": {"type": "disabled"}}
+            if deepseek
+            else {"max_completion_tokens": profile.max_output}
+        )
         async with httpx.AsyncClient(
             transport=self.transport,
             timeout=profile.timeout_s,
@@ -89,7 +96,7 @@ class OpenAICompatible:
             follow_redirects=False,
         ) as client:
             response = await client.post(
-                self.origin + "/v1/chat/completions",
+                self.origin + endpoint,
                 headers={"Authorization": f"Bearer {key}"},
                 json={
                     "model": profile.model,
@@ -99,7 +106,7 @@ class OpenAICompatible:
                         {"role": "user", "content": request.prompt},
                     ],
                     "response_format": {"type": "json_object"},
-                    "max_completion_tokens": profile.max_output,
+                    **options,
                 },
             )
         if response.status_code in (429, 500, 502, 503, 504):

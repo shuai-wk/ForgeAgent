@@ -1,1 +1,1 @@
-"""Trusted execution boundary. No Docker client in phase zero."""
+"""Trusted execution boundary for the controlled inventory fixture."""

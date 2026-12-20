@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from forgeagent.db.config import test_database_url as database_url
 from forgeagent.db.ledger import PostgresLedger
 from forgeagent.db.schema import budgets, calls, projects
+from forgeagent.db.trial import trial
 from forgeagent.llm.adapters import Replay
 from forgeagent.llm.contracts import ChatRequest, GatewayError, Profile, Reservation
 from forgeagent.llm.gateway import Gateway
@@ -170,3 +171,19 @@ async def test_restart_cannot_reuse_unconfirmed_reservation(engine):
     await restarted.reserve(entry(project, task))
     with pytest.raises(GatewayError, match="BUDGET_EXHAUSTED"):
         await restarted.reserve(entry(project, task))
+
+
+async def test_trial_preserves_authorization_across_runs(engine):
+    project, task = uuid4(), uuid4()
+    async with trial(project, task, 1, Decimal("0.02")) as ledger:
+        item = entry(project, task).model_copy(update={"reserved_cost": Decimal("0.01")})
+        await ledger.reserve(item)
+    another = uuid4()
+    async with trial(project, another, 1, Decimal("0.02")) as ledger:
+        with pytest.raises(GatewayError, match="BUDGET_EXHAUSTED"):
+            await ledger.reserve(
+                item.model_copy(update={"task_id": another, "request_id": uuid4()})
+            )
+    with pytest.raises(GatewayError, match="GRANT_MISMATCH"):
+        async with trial(project, uuid4(), 2, Decimal("0.02")):
+            pytest.fail("increasing an existing grant should fail")

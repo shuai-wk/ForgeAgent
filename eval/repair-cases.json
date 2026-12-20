@@ -1,0 +1,66 @@
+[
+  {
+    "id": "stock-duplicate-cancel",
+    "split": "development",
+    "status": "frozen",
+    "manifest": "fixtures/inventory/manifest.json",
+    "lock": "eval/inventory-v1.json"
+  },
+  {
+    "id": "stock-normal",
+    "split": "control",
+    "status": "frozen",
+    "revision": "463b9774e455d139e98eb5a9c2fe0e4380dbee7a",
+    "expected": "BASELINE_NOT_REPRODUCED"
+  },
+  {
+    "id": "date-leap-boundary",
+    "status": "planned",
+    "split": "development",
+    "instruction": "修复跨闰年二月底计算次日时遗漏 2 月 29 日的问题。",
+    "allowed_files": [
+      "dates.py"
+    ],
+    "target": "test_dates.py::test_leap_day",
+    "expected": "2024-02-28 的次日应为 2024-02-29。",
+    "known_pass": [
+      "test_ordinary_february",
+      "test_year_end"
+    ],
+    "acceptance": "独立检查世纪年边界与跨月连续性。",
+    "pending": [
+      "source",
+      "commit",
+      "image",
+      "profile",
+      "reference",
+      "assertions",
+      "baseline"
+    ]
+  },
+  {
+    "id": "pagination-last-page",
+    "status": "planned",
+    "split": "development",
+    "instruction": "修复非整页结果遗漏最后一条记录的问题。",
+    "allowed_files": [
+      "pagination.py"
+    ],
+    "target": "test_pagination.py::test_partial_page",
+    "expected": "11 条记录每页 5 条时，第三页保留第 11 条。",
+    "known_pass": [
+      "test_empty",
+      "test_exact_multiple"
+    ],
+    "acceptance": "独立检查分页拼接后无重复无遗漏，并保持顺序。",
+    "pending": [
+      "source",
+      "commit",
+      "image",
+      "profile",
+      "reference",
+      "assertions",
+      "baseline"
+    ]
+  }
+]

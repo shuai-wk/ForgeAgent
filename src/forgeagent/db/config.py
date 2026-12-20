@@ -4,7 +4,7 @@ from sqlalchemy import URL
 
 
 def test_database_url() -> URL:
-    """Only the disposable local test database is wired in phase zero."""
+    """Only the disposable local test database is wired for development trials."""
     return URL.create(
         "postgresql+asyncpg",
         username="forgeagent",

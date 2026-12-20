@@ -1,0 +1,77 @@
+{
+  "task_id": "3b3eb9bc-7460-4563-b4a6-4595a5ba9afc",
+  "started_at": "2026-12-20T13:49:13.643901+00:00",
+  "mode": "replay",
+  "case": "stock-duplicate-cancel",
+  "normal": true,
+  "instruction": "修复同一订单重复取消时库存被多次退回的问题，保留首次取消行为。",
+  "revision": "463b9774e455d139e98eb5a9c2fe0e4380dbee7a",
+  "test_profile": "inventory-pytest-v1",
+  "model": {
+    "provider": "replay",
+    "model": "script-v1",
+    "window": 8192,
+    "max_output": 1024,
+    "temperature": 0.0,
+    "timeout_s": 60.0,
+    "price_version": "offline",
+    "input_per_million": "0",
+    "output_per_million": "0"
+  },
+  "limits": {
+    "calls": 12,
+    "usd": "0",
+    "reads": 3,
+    "patches": 3,
+    "tests": 8,
+    "seconds": 600
+  },
+  "template": "inventory-repair-v1",
+  "template_sha256": "9472997ba798e7c58d3f2c1490c38b2d92f2cbcc31e46306c365727a88ca04c6",
+  "manifest_sha256": "5c7df66dd5060263b58a6aa0510caa884110751291a1db731bbf26df93d2667a",
+  "langgraph": "1.3.5",
+  "uv_lock_sha256": "ec3316877cf55c125f04d65cafd7dac3cae1eb6b68c18f7af175b165ada78bf2",
+  "scope": "controlled inventory only; provider charges are conservative estimates",
+  "fixture_sha256": "4d46ab29696b9fdae8178ea54169e8b93144872b5d9e7403c24173f86848e4fe",
+  "failed_stage": "reproduce",
+  "trace": [
+    {
+      "stage": "reproduce",
+      "elapsed_ms": 3452
+    },
+    {
+      "stage": "failed"
+    }
+  ],
+  "tests": [
+    {
+      "stage": "baseline",
+      "grant": {
+        "project_id": "b1881c79-6dfe-4bbc-9bc0-78f335422746",
+        "task_id": "3b3eb9bc-7460-4563-b4a6-4595a5ba9afc",
+        "attempt_no": 1,
+        "operation_id": "ab920c17-10d0-4825-9124-4a04931cbbc5",
+        "revision": "463b9774e455d139e98eb5a9c2fe0e4380dbee7a",
+        "workspace_hash": "a8b963665e91c20543a5e06b556213de87e076c893dbc2fd586539d3a418aaf8",
+        "test_profile_id": "inventory-pytest-v1",
+        "image": "sha256:11304cd167a2186b26b45f4aba4a9637cb0d736a4a47abc0a1ae93272591a92e",
+        "suite": "baseline",
+        "expires_at": "2026-12-20T13:50:14.504762Z"
+      },
+      "patch_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "verdict": {
+        "result": "NOT_REPRODUCED",
+        "collected": 3,
+        "passed": 3,
+        "failed": [],
+        "exit_code": 0
+      },
+      "elapsed_ms": 2593
+    }
+  ],
+  "calls": [],
+  "unknown_charges": 0,
+  "elapsed_ms": 3515,
+  "status": "FAILED",
+  "error": "BASELINE_NOT_REPRODUCED"
+}

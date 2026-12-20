@@ -1,17 +1,19 @@
-# 阶段 0 架构与边界
+# 阶段 1 架构与边界
 
-FastAPI 只提供进程存活检查。模型网关是异步库，调用方传请求、固定配置、输出类型及账本，模型适配器无数据库访问权。Alembic 只连接本机专用测试库。受信开发脚本分别预构建镜像和验证库存题，应用进程未连接 Docker。测试库、容器、模型各自使用独立凭据边界。
+FastAPI 只提供进程存活检查。单题入口是本地 CLI。模型适配器无数据库访问权。回放用进程内计数，真实试跑用 PostgreSQL 预留与结算。Runner 子进程独占任务容器的控制路径，不继承模型和测试库凭据。进程间使用双向匿名管道，适用于一个受信本地调用方。尚未实现操作系统账号级权限分离。
 
 ```mermaid
 flowchart LR
-  Service[受信调用方] --> Gateway
+  Service[CLI 与 LangGraph] --> Gateway
   Gateway --> Replay[固定 JSON]
   Gateway -->|显式授权| Provider[兼容聊天接口]
   Gateway --> Ledger[账本协议]
   Ledger --> PG[(PostgreSQL)]
-  Admin[受信开发脚本] --> Docker[固定镜像]
+  Service -->|私有管道| Runner
+  Runner --> Docker[固定镜像]
   Docker --> Visible[可见套件]
-  Docker --> Hidden[独立验收]
+  Docker --> Behavior[行为观测]
+  Behavior --> Judge[Runner 外部比对]
 ```
 
 **范围**　开放式问题可分析和定位。自动修复只接受已登记的缺陷，或用户确认匹配的固定测试配置。缺少固定提交、可复现目标、预期失败类别和独立判据时，只能给建议。正常对照全部通过时应报告未复现。后续会话转任务仅复制确认需求、版本、引用及主动选择的材料，不复制私有历史或内部摘要。

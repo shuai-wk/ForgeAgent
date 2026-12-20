@@ -1,0 +1,200 @@
+{
+  "task_id": "59d566eb-f1c6-4767-a6d2-3a3f1a4bd13d",
+  "started_at": "2026-12-20T13:47:10.205096+00:00",
+  "mode": "live",
+  "case": "stock-duplicate-cancel",
+  "normal": false,
+  "instruction": "修复同一订单重复取消时库存被多次退回的问题，保留首次取消行为。",
+  "revision": "83fff35db75b3f1b7102757d68caa92bf0c7bce5",
+  "test_profile": "inventory-pytest-v1",
+  "model": {
+    "provider": "https://api.deepseek.com",
+    "model": "deepseek-flash",
+    "window": 8192,
+    "max_output": 1024,
+    "temperature": 0.0,
+    "timeout_s": 60.0,
+    "price_version": "deepseek-2026-12-20-peak",
+    "input_per_million": "0.30",
+    "output_per_million": "1.20"
+  },
+  "limits": {
+    "calls": 6,
+    "usd": "0.02",
+    "reads": 3,
+    "patches": 3,
+    "tests": 8,
+    "seconds": 600
+  },
+  "template": "inventory-repair-v1",
+  "template_sha256": "9472997ba798e7c58d3f2c1490c38b2d92f2cbcc31e46306c365727a88ca04c6",
+  "manifest_sha256": "5c7df66dd5060263b58a6aa0510caa884110751291a1db731bbf26df93d2667a",
+  "langgraph": "1.3.5",
+  "uv_lock_sha256": "ec3316877cf55c125f04d65cafd7dac3cae1eb6b68c18f7af175b165ada78bf2",
+  "scope": "controlled inventory only; provider charges are conservative estimates",
+  "fixture_sha256": "4d46ab29696b9fdae8178ea54169e8b93144872b5d9e7403c24173f86848e4fe",
+  "trace": [
+    {
+      "stage": "reproduce",
+      "elapsed_ms": 2358
+    },
+    {
+      "stage": "read",
+      "file": "inventory.py",
+      "start": 1,
+      "end": 15,
+      "elapsed_ms": 0
+    },
+    {
+      "stage": "decide",
+      "prompt_hash": "2a4bd0990aba80a8eecd7de6e457fb60742f834881448223a36de5cb738418b5",
+      "elapsed_ms": 1750
+    },
+    {
+      "stage": "candidate",
+      "round": 1,
+      "elapsed_ms": 2859
+    },
+    {
+      "stage": "verify",
+      "elapsed_ms": 2812
+    },
+    {
+      "stage": "acceptance",
+      "elapsed_ms": 1203
+    },
+    {
+      "stage": "verified"
+    }
+  ],
+  "tests": [
+    {
+      "stage": "baseline",
+      "grant": {
+        "project_id": "f5d4c2ab-974f-4999-83ef-77b4fa7d2488",
+        "task_id": "59d566eb-f1c6-4767-a6d2-3a3f1a4bd13d",
+        "attempt_no": 1,
+        "operation_id": "c5d0ea7f-f7d0-41c0-a2a4-60f4d4ba05ca",
+        "revision": "83fff35db75b3f1b7102757d68caa92bf0c7bce5",
+        "workspace_hash": "25a0dd80dff532c3f005aeb188744323fade8d37ae2bfd878522f473c17dd285",
+        "test_profile_id": "inventory-pytest-v1",
+        "image": "sha256:11304cd167a2186b26b45f4aba4a9637cb0d736a4a47abc0a1ae93272591a92e",
+        "suite": "baseline",
+        "expires_at": "2026-12-20T13:48:10.772149Z"
+      },
+      "patch_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "verdict": {
+        "result": "REPRODUCED",
+        "collected": 3,
+        "passed": 2,
+        "failed": [
+          "test_inventory.py::InventoryTests::test_duplicate_cancel"
+        ],
+        "exit_code": 1
+      },
+      "elapsed_ms": 1953
+    },
+    {
+      "stage": "candidate",
+      "grant": {
+        "project_id": "f5d4c2ab-974f-4999-83ef-77b4fa7d2488",
+        "task_id": "59d566eb-f1c6-4767-a6d2-3a3f1a4bd13d",
+        "attempt_no": 1,
+        "operation_id": "fc75ede8-27d8-4107-acdd-34beec7f67af",
+        "revision": "83fff35db75b3f1b7102757d68caa92bf0c7bce5",
+        "workspace_hash": "a8b963665e91c20543a5e06b556213de87e076c893dbc2fd586539d3a418aaf8",
+        "test_profile_id": "inventory-pytest-v1",
+        "image": "sha256:11304cd167a2186b26b45f4aba4a9637cb0d736a4a47abc0a1ae93272591a92e",
+        "suite": "visible",
+        "expires_at": "2026-12-20T13:48:14.480048Z"
+      },
+      "patch_hash": "42573a19e6ba961422d83a294fce445dd763d1a09e7f97068660d8c87fdf0ff7",
+      "verdict": {
+        "result": "PASSED",
+        "collected": 3,
+        "passed": 3,
+        "failed": [],
+        "exit_code": 0
+      },
+      "elapsed_ms": 2859
+    },
+    {
+      "stage": "verify",
+      "grant": {
+        "project_id": "f5d4c2ab-974f-4999-83ef-77b4fa7d2488",
+        "task_id": "59d566eb-f1c6-4767-a6d2-3a3f1a4bd13d",
+        "attempt_no": 1,
+        "operation_id": "9bf02a81-70c4-4382-a6eb-cbc7838a69c6",
+        "revision": "83fff35db75b3f1b7102757d68caa92bf0c7bce5",
+        "workspace_hash": "a8b963665e91c20543a5e06b556213de87e076c893dbc2fd586539d3a418aaf8",
+        "test_profile_id": "inventory-pytest-v1",
+        "image": "sha256:11304cd167a2186b26b45f4aba4a9637cb0d736a4a47abc0a1ae93272591a92e",
+        "suite": "visible",
+        "expires_at": "2026-12-20T13:48:17.342540Z"
+      },
+      "patch_hash": "42573a19e6ba961422d83a294fce445dd763d1a09e7f97068660d8c87fdf0ff7",
+      "verdict": {
+        "result": "PASSED",
+        "collected": 3,
+        "passed": 3,
+        "failed": [],
+        "exit_code": 0
+      },
+      "elapsed_ms": 2812
+    },
+    {
+      "stage": "acceptance",
+      "grant": {
+        "project_id": "f5d4c2ab-974f-4999-83ef-77b4fa7d2488",
+        "task_id": "59d566eb-f1c6-4767-a6d2-3a3f1a4bd13d",
+        "attempt_no": 1,
+        "operation_id": "fa2ace9b-fac8-4749-80c5-bb72ce1751ae",
+        "revision": "83fff35db75b3f1b7102757d68caa92bf0c7bce5",
+        "workspace_hash": "a8b963665e91c20543a5e06b556213de87e076c893dbc2fd586539d3a418aaf8",
+        "test_profile_id": "inventory-pytest-v1",
+        "image": "sha256:11304cd167a2186b26b45f4aba4a9637cb0d736a4a47abc0a1ae93272591a92e",
+        "suite": "acceptance",
+        "expires_at": "2026-12-20T13:48:20.154836Z"
+      },
+      "patch_hash": "42573a19e6ba961422d83a294fce445dd763d1a09e7f97068660d8c87fdf0ff7",
+      "verdict": {
+        "result": "PASSED",
+        "collected": 2,
+        "passed": 2,
+        "failed": [],
+        "exit_code": 0
+      },
+      "elapsed_ms": 1203
+    }
+  ],
+  "calls": [
+    {
+      "request_id": "7a6e5f52-76c7-45e1-afc5-e8c77e9beeef",
+      "project_id": "f5d4c2ab-974f-4999-83ef-77b4fa7d2488",
+      "task_id": "59d566eb-f1c6-4767-a6d2-3a3f1a4bd13d",
+      "logical_id": "e0019284-8eb3-4c31-91f4-e1ec54a1c0f8",
+      "attempt": 1,
+      "provider": "https://api.deepseek.com",
+      "model": "deepseek-flash",
+      "price_version": "deepseek-2026-12-20-peak",
+      "prompt_version": "inventory-repair-v1",
+      "config_hash": "443e4c67c3e344163dca054ef4225e07848407141876cc715335bf2533fc1e04",
+      "reserved_input": 1360,
+      "reserved_output": 1024,
+      "reserved_cost": "0.001636800",
+      "status": "SETTLED",
+      "error": null,
+      "elapsed_ms": 1703,
+      "input_tokens": 327,
+      "output_tokens": 73,
+      "estimated_usd": "0.000185700"
+    }
+  ],
+  "unknown_charges": 0,
+  "elapsed_ms": 11250,
+  "status": "SUCCEEDED",
+  "patch_sha256": "42573a19e6ba961422d83a294fce445dd763d1a09e7f97068660d8c87fdf0ff7",
+  "files": [
+    "inventory.py"
+  ]
+}
