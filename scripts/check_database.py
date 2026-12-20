@@ -1,4 +1,4 @@
-"""Rehearse 0001 only in a fresh local Compose project. Never use an ambient DSN."""
+"""Rehearse all migrations only in a fresh local Compose project. Never use an ambient DSN."""
 
 import os
 import secrets
@@ -33,7 +33,7 @@ def main() -> None:
 
     python = sys.executable
     try:
-        run(*compose, "up", "-d", "--wait", "--wait-timeout", "90", "db")
+        run(*compose, "up", "-d", "--wait", "--wait-timeout", "90", "db", "redis")
         address = subprocess.check_output(
             [*compose, "port", "db", "5432"], cwd=ROOT, env=env, text=True
         ).strip()
@@ -54,6 +54,7 @@ def main() -> None:
             "(SELECT count(*) FROM pg_tables WHERE schemaname='public')",
         )
         for action in (
+            ("upgrade", "0001"),
             ("upgrade", "head"),
             ("current",),
             ("downgrade", "base"),
@@ -62,7 +63,9 @@ def main() -> None:
         ):
             print("alembic", *action, flush=True)
             run(python, "-m", "alembic", *action)
-        run(python, "-m", "pytest", "-q", "tests/integration")
+        run(python, "-m", "pytest", "-q", "--tb=short", "tests/integration")
+        if os.getenv("FORGEAGENT_CHECK_UI") == "1":
+            run(python, "scripts/check_dashboard.py")
     finally:
         run(*compose, "down")
 

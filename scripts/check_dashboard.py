@@ -1,0 +1,62 @@
+"""Optional browser smoke test against the disposable test stack only."""
+
+import os
+import secrets
+import threading
+import time
+
+import uvicorn
+from playwright.sync_api import expect, sync_playwright
+
+
+def main() -> None:
+    origin = "http://localhost:58193"
+    os.environ.update(
+        FORGEAGENT_JWT_SECRET=secrets.token_hex(32),
+        FORGEAGENT_DEMO_REGISTER="1",
+        FORGEAGENT_ORIGIN=origin,
+    )
+    server = uvicorn.Server(
+        uvicorn.Config("forgeagent.api.main:app", host="127.0.0.1", port=58193, access_log=False)
+    )
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    try:
+        for _ in range(100):
+            if server.started:
+                break
+            time.sleep(0.1)
+        if not server.started:
+            raise RuntimeError("local server unavailable")
+        with sync_playwright() as driver:
+            browser = driver.chromium.launch(channel=os.getenv("FORGEAGENT_BROWSER", "msedge"))
+            page = browser.new_page(viewport={"width": 390, "height": 844})
+            page.goto(origin)
+            member = secrets.token_hex(10)
+            for user in [member, secrets.token_hex(10)]:
+                page.locator("#username").fill(user)
+                page.locator("#password").fill(secrets.token_urlsafe(20))
+                page.locator("#credentials button[value=register]").click()
+                expect(page.locator("#board")).to_be_visible()
+                if user == member:
+                    page.locator("#logout").click()
+            page.locator("#name").fill("团队测试")
+            page.locator("#create button").click()
+            page.locator("#person").fill(member)
+            page.locator("#add button").click()
+            expect(page.locator("#members")).to_contain_text(member)
+            page.reload()
+            expect(page.locator("#status")).to_contain_text("2 位成员")
+            page.on("dialog", lambda dialog: dialog.accept())
+            page.locator("#archive").click()
+            expect(page.locator("#status")).to_contain_text("已归档")
+            expect(page.locator("#add")).to_be_hidden()
+            browser.close()
+            print("Dashboard smoke passed")
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10)
+
+
+if __name__ == "__main__":
+    main()

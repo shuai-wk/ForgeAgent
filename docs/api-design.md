@@ -1,0 +1,31 @@
+# 身份与项目 API · D9～D13
+
+前缀 `/v1`，JSON。示例中的 ID 为占位符。完整字段和类型见本地 `/docs`。默认仅本机演示，不向公网开放。项目写操作在事务内先锁项目再重新检查成员。修改成员、归档和删除申请均递增 permission_version，同事务写审计。
+
+## 会话
+
+- `POST /auth/register` 与 `POST /auth/login` 接收 `{"username":"alice","password":"<10 至 128 字符>"}`。用户名为 3～48 位英文字母、数字或下划线、点、短横线，按小写保存。仅演示配置开放注册，成功返回 201 与 `{"id":"<uid>","username":"alice"}`。未知账户、错误密码和已禁用账户的登录失败均返回 401。
+- CLI 登录不带 Origin，返回 `{"user_id":"<uid>","access_token":"<jwt>","refresh_token":"<opaque>","expires_in":900,"token_type":"bearer"}`。访问使用 `Authorization: Bearer <jwt>`，刷新使用 `POST /auth/refresh` 和 `{"refresh_token":"<opaque>"}`。
+- 浏览器 `POST /auth/login?browser=true` 校验 Origin，返回 `{"user_id":"<uid>","expires_in":900,"csrf":"<nonce>"}`。仅通过 Secure、HttpOnly、SameSite=Strict Cookie 下发访问和刷新凭据。刷新 Cookie 只发往刷新路径。浏览器后续写入带相同 Origin 与 X-CSRF-Token，刷新不带请求体。`GET /auth/me` 返回 user_id 和浏览器对应的 csrf。
+- 访问最长 15 分钟，刷新族绝对有效期 7 天。刷新锁定会话，一次轮换后旧值重用将撤销整个会话，包括并发刷新刚签发的凭据。多标签页同时刷新可能需要重新登录。`POST /auth/logout` 返回 `{"ok":true}`，撤销当前会话。数据库逐次查验会话和用户，角色不写入 JWT。
+
+## 项目
+
+| 请求 | 示例与语义 |
+|---|---|
+| POST /projects | `{"name":"demo"}` → 201，创建者为 Owner，初始模型预算为零 |
+| GET /projects?limit=20 | `{"items":[{"id":"<pid>","name":"demo","status":"active","role":"Owner"}],"has_more":false,"next_cursor":null}` |
+| GET /projects/{pid} | 详情另含 permission_version 和 permissions，manage、delete、repair、import 表达角色与状态允许的动作。任务与导入尚未接入 |
+| PATCH /projects/{pid} | Owner 发送 `{"name":"new"}` 改名或 `{"archive":true}` 归档。归档后只允许读取与申请删除 |
+| GET /projects/{pid}/members | 同上分页，成员项为 `{"id":"<uid>","username":"bob","role":"Viewer"}`。追加 /{uid} 读取单项 |
+| POST /projects/{pid}/members | Owner 发送 `{"username":"bob","role":"Developer"}` → 201，返回成员 id 和 role |
+| PATCH 或 DELETE /projects/{pid}/members/{uid} | Owner 发送 `{"role":"Viewer"}` 或无体移除。移除后 role 为 null。最后一位 Owner 降级或移除返回 409 |
+| DELETE /projects/{pid} | Owner 带 Idempotency-Key 和 `{"confirm_name":"demo"}` → 202，`{"cleanup_id":"<id>","status":"pending"}`。同用户、项目、操作、键和参数重放返回原 ID，异参冲突 409。项目进入 deleting，记录持续保留。D41 接入实际清理 |
+
+列表按 UUID 升序，默认 20，最多 100。将 next_cursor 作为 cursor 传回，同一签名游标不可跨用户或项目使用。非成员访问项目返回 404，已知项目内权限不足返回 403。Developer 和 Viewer 均能读取成员，不能管理项目。Developer 在活动项目另有后续导入和修复权限。
+
+## 失败与限流
+
+错误示例为 `{"code":"RATE_LIMIT","message":"请求过于频繁","request_id":"<uuid>","retryable":true}`。429 带 Retry-After 秒数。入口按连接来源共享注册与登录额度 20 次/分钟，普通接口按用户 120 次/分钟，已授权项目路径另按项目 600 次/分钟。Redis Lua 使用服务端时间连续补充令牌。Redis 不可用时拒绝登录注册，普通访问仍检查 PostgreSQL，不依赖缓存授权。
+
+成员和会话直接读库。符号元数据缓存先检查项目访问权，再按项目、版本、构建代次、权限版本和符号摘要分键。命中保留 30～39 秒，缺失保留 5 秒。进程内合并同键请求，最多 8 个并行缓存回源。无权限结果不入缓存。当前由合成符号加载器验证，实际仓库版本解析和索引在后续阶段接入。

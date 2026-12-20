@@ -1,6 +1,12 @@
-# 数据库设计 · 0001
+# 数据库设计 · 0002
 
-[完整 ER 设计](forgeagent-v2.1-plan.md#data) 中，任务平台、成员、仓库版本和索引尚未建表。本次先落地网关有实际读写的部分。PostgreSQL 为唯一业务库，asyncpg 驱动。定义见 [SQLAlchemy 元数据](../src/forgeagent/db/schema.py) 和 [迁移](../migrations/versions/0001_model_ledger.py)。
+[0002 迁移](../migrations/versions/0002_identity_projects.py) 新增 users、sessions、refresh_tokens、project_members、audit_logs 与 idempotency_records。账户一对多会话，每个会话对应一个刷新族。旧令牌仅保留摘要、使用时间和后继摘要。用户和项目联合主键约束成员唯一性。项目行锁串行化角色变更和删除申请，幂等键按项目、用户、操作分组。详见 [API](api-design.md)。
+
+已有项目默认 active，权限版本为 1。历史试跑没有账户，升级不会自动授予任何用户旧项目权限。回退至 0001 会丢失新增身份、权限、状态和审计数据，持久环境须先备份。
+
+## 0001 模型账本
+
+[完整 ER 设计](forgeagent-v2.1-plan.md#data) · [SQLAlchemy 元数据](../src/forgeagent/db/schema.py) · [账本迁移](../migrations/versions/0001_model_ledger.py)
 
 ```mermaid
 erDiagram
@@ -49,4 +55,4 @@ erDiagram
 3. 只允许把自己的 RESERVED 改写一次。响应即使用于业务的 JSON 不合格，只要用量可信仍正常结算。超时、中断或用量缺失记 UNKNOWN。若进程直接退出，保留 RESERVED 并冻结额度，后续回收器须先核对在途请求，确认失联再转 UNKNOWN。对账依赖供应商明细或人工决定。
 4. 本阶段按调用记录聚合，后续数据量增长后再评估累计表。pgvector 镜像已固定，向量扩展与索引在 D20 接入。D14 前复核任务外键、幂等记录、活动尝试部分唯一索引、事件和检查点版本约束。
 
-空库、回退和再升级见 [验收记录](progress.md)。当前没有上一发行版。降级 base 会删除三个表及其中全部记录，仅在无持久数据的测试库演练。
+空库、回退和再升级见 [验收记录](progress.md)。降级 base 会删除全部业务表，仅在无持久数据的测试库演练。

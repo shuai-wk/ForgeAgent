@@ -1,9 +1,111 @@
-from fastapi import FastAPI
+"""Local FastAPI server. Liveness never depends on credentials."""
 
-app = FastAPI(title="ForgeAgent")
+import os
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
+from pathlib import Path
+from uuid import uuid4
+
+from fastapi import FastAPI, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.templating import Jinja2Templates
+from redis.asyncio import Redis
+from redis.asyncio.retry import Retry
+from redis.backoff import NoBackoff
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import create_async_engine
+from starlette.exceptions import HTTPException
+
+from forgeagent.db.config import test_database_url
+
+from . import auth, projects
+from .common import Cache, Problem, Resources
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    key = os.environ["FORGEAGENT_JWT_SECRET"]
+    if len(key.encode()) < 32:
+        raise ValueError("JWT signing key must be at least 32 bytes")
+    db = create_async_engine(test_database_url(), hide_parameters=True)
+    redis = Redis(
+        host="127.0.0.1",
+        port=int(os.getenv("FORGEAGENT_REDIS_PORT", "56379")),
+        socket_timeout=0.5,
+        socket_connect_timeout=0.5,
+        retry=Retry(NoBackoff(), 0),
+    )
+    app.state.resources = Resources(
+        db,
+        Cache(redis),
+        key,
+        os.getenv("FORGEAGENT_ORIGIN", "http://localhost:8000"),
+        os.getenv("FORGEAGENT_DEMO_REGISTER") == "1",
+    )
+    try:
+        yield
+    finally:
+        app.state.resources = None
+        await redis.aclose()
+        await db.dispose()
+
+
+app = FastAPI(title="ForgeAgent", lifespan=lifespan)
+app.include_router(auth.router)
+app.include_router(projects.router)
+templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
+
+
+@app.middleware("http")
+async def context(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
+    request.state.request_id = uuid4()
+    try:
+        response = await call_next(request)
+    except (SQLAlchemyError, OSError):
+        response = await handle(request, Problem(503, "DEPENDENCY", "服务暂时不可用"))
+    response.headers["X-Request-ID"] = str(request.state.request_id)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Frame-Options"] = "DENY"
+    return response
+
+
+@app.exception_handler(Problem)
+async def handle(request: Request, error: Problem) -> JSONResponse:
+    return JSONResponse(
+        {
+            "code": error.code,
+            "message": error.message,
+            "request_id": str(request.state.request_id),
+            "retryable": error.status in (429, 503),
+        },
+        status_code=error.status,
+        headers={"Retry-After": str(error.wait)} if error.wait else None,
+    )
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid(request: Request, error: RequestValidationError) -> JSONResponse:
+    if any(item["type"] == "json_invalid" for item in error.errors()):
+        return await handle(request, Problem(400, "INVALID_JSON", "JSON 格式错误"))
+    return await handle(request, Problem(422, "INVALID_INPUT", "请检查输入字段、长度及格式"))
+
+
+@app.exception_handler(HTTPException)
+async def http_error(request: Request, error: HTTPException) -> JSONResponse:
+    return await handle(request, Problem(error.status_code, "HTTP_ERROR", "请求路径或方法不可用"))
+
+
+@app.get("/", response_class=HTMLResponse)
+async def home(request: Request) -> Response:
+    return templates.TemplateResponse(
+        request, "index.html", {"registration": request.app.state.resources.registration}
+    )
 
 
 @app.get("/healthz")
+@app.get("/v1/health/live")
 async def health() -> dict[str, str]:
-    """Process liveness only. No connections, credentials or paid probes."""
     return {"status": "ok"}

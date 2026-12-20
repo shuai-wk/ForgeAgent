@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ForgeAgent · 项目工作台</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#152d30;background:#f4f6f5;font:15px/1.6 system-ui,sans-serif}
+header,.row,form{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header{background:#102e32;color:white;padding:18px max(5vw,calc(50vw - 530px))}
+strong{font-size:21px;letter-spacing:-.6px;margin-right:auto}b{color:#82e0ba}
+main{width:min(1060px,90%);margin:5vh auto}section,aside{background:white;border:1px solid #dbe4e1;border-radius:15px;padding:24px;min-width:0}
+#login{max-width:425px;margin:10vh auto;padding:36px}label,input{width:100%}
+h1,h2,p{margin:0 0 16px}h2{font-size:18px}small,p{color:#506966}
+input,select,button{font:inherit;border:1px solid #cbd7d6;border-radius:8px;padding:9px 12px;min-width:0;background:white;color:inherit}
+button{cursor:pointer;background:#086857;color:white;border-color:transparent;font-weight:600}
+button:hover{filter:brightness(.88)}.soft{background:#e8f2ef;color:#185e52}.danger{color:#a32d26;background:#fff0ec}
+#board{display:grid;grid-template-columns:300px 1fr;gap:20px;align-items:start}
+[hidden]{display:none!important}#list button{width:100%;text-align:left;margin-top:10px;overflow-wrap:anywhere}
+.row{padding:14px 0;border-top:1px solid #e5ebea}.row span,form input{flex:1 1 140px}
+span,h1{overflow-wrap:anywhere}#note{color:#982417}#actions{margin-top:22px}#members{margin-top:20px}
+@media(max-width:760px){ #board{grid-template-columns:1fr}section,aside,#login{padding:18px}}
+</style>
+<header><strong><b>◈</b> ForgeAgent</strong><button id="logout" hidden>退出登录</button></header>
+<main>
+<p id="note" role="alert"></p>
+<section id="login" hidden>
+<h1>登录工作台</h1>
+<p>管理代码项目和团队访问权限</p>
+<form id="credentials">
+<label>用户名<input id="username" autocomplete="username" required pattern="[a-zA-Z0-9_.\-]{3,48}" placeholder="3–48 位字母、数字或 _ . -"></label>
+<label>密码<input id="password" type="password" required minlength="10" maxlength="128" autocomplete="current-password" placeholder="至少 10 个字符"></label>
+<button>登录</button>{% if registration %}<button class="soft" value="register">注册并登录</button>{% endif %}
+</form></section>
+<div id="board" hidden>
+<aside><h2>我的项目</h2>
+<form id="create"><input id="name" aria-label="项目名称" required maxlength="128" placeholder="项目名称"><button>新建</button></form>
+<div id="list"></div></aside>
+<section><h1 id="title">选择或新建项目</h1><p id="status"></p>
+<form id="add" hidden><input required id="person" aria-label="成员用户名" placeholder="已有账号的用户名"><select id="role" aria-label="新增角色"></select><button>添加成员</button></form>
+<div id="members"></div>
+<div id="actions"><button id="archive" class="soft" hidden>归档项目</button> <button id="remove" class="danger" hidden>申请删除</button></div>
+</section></div></main>
+<script>
+const el=id=>document.getElementById(id), projects='/v1/projects', auth='/v1/auth/';
+let selected='', refreshing;
+function signedIn(ok){
+  el('login').hidden=ok;
+  el('board').hidden=el('logout').hidden=!ok;
+}
+function act(fn){
+  return async event=>{
+    event.preventDefault();
+    el('note').textContent='';
+    try{await fn(event)}catch(e){el('note').textContent=e.message}
+  };
+}
+async function api(path,method='GET',body,key,retry=true){
+  const headers={};
+  if(body) headers['Content-Type']='application/json';
+  if(key) headers['Idempotency-Key']=key;
+  if(method!=='GET') headers['X-CSRF-Token']=sessionStorage.csrf||'';
+  const res=await fetch(path,{method,headers,body:JSON.stringify(body)});
+  const data=await res.json();
+  if(res.status===401 && retry && sessionStorage.csrf && !path.startsWith(auth+'login')){
+    refreshing??=api(auth+'refresh','POST',undefined,null,false).finally(()=>refreshing=null);
+    await refreshing;
+    return api(path,method,body,key,false);
+  }
+  if(!res.ok){
+    if(res.status===401 || path===auth+'refresh'){
+      sessionStorage.removeItem('csrf');signedIn(false);
+    }
+    throw Error(data.message||'操作失败');
+  }
+  if(data.csrf) sessionStorage.csrf=data.csrf;
+  return data;
+}
+async function all(path){
+  const rows=[];let cursor;
+  do{
+    const page=await api(path+(cursor?'?cursor='+encodeURIComponent(cursor):''));
+    rows.push(...page.items);cursor=page.next_cursor;
+  }while(cursor);
+  return rows;
+}
+function roles(select,value='Viewer'){
+  for(const role of ['Viewer','Developer','Owner'])select.add(new Option(role,role,false,role===value));
+}
+roles(el('role'));
+function button(text,fn,style='soft'){
+  const node=document.createElement('button');
+  node.textContent=text;node.onclick=act(fn);node.className=style;return node;
+}
+const states={active:'进行中',archived:'已归档 · 只读',deleting:'删除申请已受理 · 等待清理'};
+let generation=0;
+async function render(id){
+  const version=++generation;
+  const items=await all(projects);
+  if(version!==generation)return;
+  selected=items.find(p=>p.id===id)?.id||items[0]?.id||'';
+  el('list').replaceChildren(...items.map(p=>button(p.name+' · '+p.role,()=>render(p.id),p.id===selected?'':'soft')));
+  el('members').replaceChildren();
+  el('archive').hidden=el('remove').hidden=el('add').hidden=true;
+  el('title').textContent='选择或新建项目';el('status').textContent='';
+  signedIn(true);
+  if(!selected)return;
+  const url=projects+'/'+selected;
+  const [project,people]=await Promise.all([api(url),all(url+'/members')]);
+  if(version!==generation)return;
+  el('title').textContent=project.name;
+  el('status').textContent=states[project.status]+' · '+project.role+' · '+people.length+' 位成员';
+  el('archive').hidden=el('add').hidden=!project.permissions.manage;
+  el('remove').hidden=!project.permissions.delete;
+  el('archive').onclick=act(async()=>{
+    if(!confirm('归档后项目将只读，确定继续？'))return;
+    await api(url,'PATCH',{archive:true});await render(project.id);
+  });
+  const key=crypto.randomUUID();
+  el('remove').onclick=act(async()=>{
+    const name=prompt('请输入项目名称以申请删除：'+project.name);
+    if(name===null)return;
+    await api(url,'DELETE',{confirm_name:name},key);await render(project.id);
+  });
+  for(const member of people){
+    const row=document.createElement('div'),name=document.createElement('span');
+    row.className='row';name.textContent=member.username;row.append(name);
+    if(project.permissions.manage){
+      const select=document.createElement('select'),path=url+'/members/'+member.id;
+      select.setAttribute('aria-label',member.username+' 的角色');roles(select,member.role);
+      row.append(select,button('保存',async()=>{
+        await api(path,'PATCH',{role:select.value});await render(project.id);
+      }),button('移除',async()=>{
+        if(confirm('移除 '+member.username+'？')){
+          await api(path,'DELETE');await render(project.id);
+        }
+      },'danger'));
+    }else row.append(member.role);
+    el('members').append(row);
+  }
+}
+el('credentials').onsubmit=act(async event=>{
+  const data={username:el('username').value,password:el('password').value};
+  if(event.submitter?.value==='register')await api(auth+'register','POST',data);
+  await api(auth+'login?browser=true','POST',data);
+  el('credentials').reset();await render();
+});
+el('logout').onclick=act(async()=>{
+  await api(auth+'logout','POST');sessionStorage.removeItem('csrf');location.reload();
+});
+el('create').onsubmit=act(async()=>{
+  const item=await api(projects,'POST',{name:el('name').value});
+  el('create').reset();await render(item.id);
+});
+el('add').onsubmit=act(async()=>{
+  await api(projects+'/'+selected+'/members','POST',{username:el('person').value,role:el('role').value});
+  el('add').reset();await render(selected);
+});
+api(auth+'me').then(()=>render()).catch(e=>{
+  signedIn(false);if(e.message!=='登录状态无效，请重新登录')el('note').textContent=e.message;
+});
+</script>
+</html>

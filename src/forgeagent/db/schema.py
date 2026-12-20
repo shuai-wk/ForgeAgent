@@ -1,5 +1,7 @@
 """D2 schema slice. All amounts are USD, per-request precision 10^-9."""
 
+from datetime import datetime
+
 import sqlalchemy as sa
 from sqlalchemy.schema import SchemaItem
 
@@ -73,4 +75,87 @@ calls = sa.Table(
         "OR (status <> 'SETTLED' AND input_tokens IS NULL AND output_tokens IS NULL AND actual_cost IS NULL)"
     ),
     sa.Index("ix_calls_scope", "project_id", "task_id"),
+)
+
+projects.append_column(sa.Column("status", sa.String(16), nullable=False, server_default="active"))
+projects.append_column(
+    sa.Column("permission_version", sa.BigInteger, nullable=False, server_default="1")
+)
+projects.append_constraint(
+    sa.CheckConstraint(
+        "status in ('active','archived','deleting') AND permission_version>0", name="project_state"
+    )
+)
+
+
+def created() -> sa.Column[datetime]:
+    return sa.Column("created_at", timestamp, nullable=False, server_default=sa.func.now())
+
+
+users = sa.Table(
+    "users",
+    metadata,
+    sa.Column("id", sa.Uuid, primary_key=True),
+    sa.Column("username", sa.String(48), nullable=False, unique=True),
+    sa.Column("password_hash", sa.Text, nullable=False),
+    sa.Column("enabled", sa.Boolean, nullable=False, server_default=sa.true()),
+    created(),
+)
+
+sessions = sa.Table(
+    "sessions",
+    metadata,
+    sa.Column("id", sa.Uuid, primary_key=True),
+    sa.Column("user_id", sa.Uuid, sa.ForeignKey("users.id"), nullable=False, index=True),
+    sa.Column("browser", sa.Boolean, nullable=False),
+    sa.Column("expires_at", timestamp, nullable=False),
+    sa.Column("revoked_at", timestamp),
+    created(),
+)
+
+refresh = sa.Table(
+    "refresh_tokens",
+    metadata,
+    sa.Column("digest", sa.String(64), primary_key=True),
+    sa.Column("session_id", sa.Uuid, sa.ForeignKey("sessions.id"), nullable=False, index=True),
+    sa.Column("replacement", sa.String(64), sa.ForeignKey("refresh_tokens.digest")),
+    sa.Column("used_at", timestamp),
+    created(),
+)
+
+members = sa.Table(
+    "project_members",
+    metadata,
+    sa.Column("project_id", sa.Uuid, sa.ForeignKey("projects.id"), primary_key=True),
+    sa.Column("user_id", sa.Uuid, sa.ForeignKey("users.id"), primary_key=True),
+    sa.Column("role", sa.String(16), nullable=False),
+    sa.CheckConstraint("role in ('Owner','Developer','Viewer')"),
+    created(),
+)
+
+audit = sa.Table(
+    "audit_logs",
+    metadata,
+    sa.Column("id", sa.Uuid, primary_key=True),
+    sa.Column("project_id", sa.Uuid, sa.ForeignKey("projects.id"), nullable=False),
+    sa.Column("actor", sa.Uuid, sa.ForeignKey("users.id"), nullable=False),
+    sa.Column("action", sa.String(48), nullable=False),
+    sa.Column("target", sa.Uuid, nullable=False),
+    sa.Column("request_id", sa.Uuid, nullable=False),
+    sa.Column("result", sa.String(16), nullable=False),
+    created(),
+)
+
+records = sa.Table(
+    "idempotency_records",
+    metadata,
+    sa.Column("project_id", sa.Uuid, sa.ForeignKey("projects.id"), primary_key=True),
+    sa.Column("user_id", sa.Uuid, sa.ForeignKey("users.id"), primary_key=True),
+    sa.Column("operation", sa.String(32), primary_key=True),
+    sa.Column("key", sa.String(100), primary_key=True),
+    sa.Column("request_hash", sa.String(64), nullable=False),
+    sa.Column("resource_id", sa.Uuid, nullable=False, unique=True),
+    sa.Column("first_status", sa.Integer, nullable=False),
+    sa.Column("expires_at", timestamp),
+    created(),
 )

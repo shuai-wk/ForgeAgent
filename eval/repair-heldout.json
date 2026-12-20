@@ -1,0 +1,20 @@
+[
+  {
+    "id": "csv-escaped-quotes",
+    "split": "heldout",
+    "status": "registered",
+    "repository": "csv-reader",
+    "defect_family": "quoted-field-escape",
+    "target": "test_reader.py::test_escaped_quote",
+    "acceptance": "连续双引号按字段内引号处理，保留引号内逗号与空字段。"
+  },
+  {
+    "id": "graph-shared-child",
+    "split": "heldout",
+    "status": "registered",
+    "repository": "build-order",
+    "defect_family": "dag-cycle-detection",
+    "target": "test_build.py::test_shared_prerequisite",
+    "acceptance": "菱形依赖不误报环，共享依赖仅调度一次，真实环仍需报错。"
+  }
+]

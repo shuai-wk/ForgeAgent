@@ -218,13 +218,17 @@ async def repair(args: argparse.Namespace) -> int:
 
 def main() -> None:
     parser = argparse.ArgumentParser(prog="forgeagent")
-    parser.add_argument("command", choices=["repair"])
+    parser.add_argument("command", choices=["repair", "projects"])
     parser.add_argument("--mode", choices=["replay", "live"], default="replay")
     parser.add_argument("--normal", action="store_true")
     parser.add_argument("--authorization", type=UUID)
     parser.add_argument("--max-calls", type=int)
     parser.add_argument("--max-usd", type=Decimal)
     args = parser.parse_args()
+    if args.command == "projects":
+        from .projects import list_projects
+
+        raise SystemExit(list_projects())
     if args.mode == "live":
         if (
             args.normal
