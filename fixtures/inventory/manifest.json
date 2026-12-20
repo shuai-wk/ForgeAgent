@@ -1,0 +1,22 @@
+{
+  "id": "stock-duplicate-cancel",
+  "split": "development",
+  "source": "original synthetic fixture, see README.md",
+  "instruction": "修复同一订单重复取消时库存被多次退回的问题，保留首次取消行为。",
+  "test_profile_id": "inventory-pytest-v1",
+  "revision": "83fff35db75b3f1b7102757d68caa92bf0c7bce5",
+  "normal_revision": "463b9774e455d139e98eb5a9c2fe0e4380dbee7a",
+  "allowed_files": [
+    "inventory.py"
+  ],
+  "target": "test_inventory.py::InventoryTests::test_duplicate_cancel",
+  "expected_failure": "AssertionError: 13 != 10",
+  "known_pass": [
+    "test_inventory.py::InventoryTests::test_first_cancel",
+    "test_inventory.py::InventoryTests::test_independent_orders"
+  ],
+  "reference": "private/reference.patch",
+  "acceptance": "private/test_acceptance.py",
+  "acceptance_count": 2,
+  "base_image": "python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016"
+}

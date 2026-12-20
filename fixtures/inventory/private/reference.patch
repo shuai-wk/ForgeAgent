@@ -1,0 +1,11 @@
+diff --git a/inventory.py b/inventory.py
+--- a/inventory.py
++++ b/inventory.py
+@@ -11,5 +11,7 @@
+ 
+ def cancel(order: Order, available: int) -> int:
+     """Return the new stock level. Cancellation may be delivered repeatedly."""
++    if order.cancelled:
++        return available
+     order.cancelled = True
+     return available + order.quantity

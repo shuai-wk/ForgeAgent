@@ -1,0 +1,40 @@
+name: phase-zero
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      FORGEAGENT_TEST_PASSWORD: ephemeral-ci-only
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
+        env:
+          POSTGRES_DB: forgeagent_test
+          POSTGRES_USER: forgeagent
+          POSTGRES_PASSWORD: ephemeral-ci-only
+        ports: ["55432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U forgeagent -d forgeagent_test"
+          --health-interval 3s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.14.0"
+      - run: uv lock --check && uv sync --frozen --extra dev
+      - run: uv run --frozen ruff check . && uv run --frozen ruff format --check .
+      - run: uv run --frozen mypy src
+      - run: uv run --frozen pytest -q tests/unit
+      - name: Empty database, downgrade and replay
+        run: |
+          uv run --frozen alembic upgrade head
+          uv run --frozen alembic downgrade base
+          uv run --frozen alembic upgrade head
+          uv run --frozen alembic check
+          uv run --frozen pytest -q tests/integration

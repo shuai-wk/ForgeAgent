@@ -1,0 +1,39 @@
+[project]
+name = "forgeagent"
+version = "0.1.0"
+description = "ForgeAgent controlled Python repository analysis and repair"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "alembic>=1.14,<2",
+    "fastapi>=0.115,<1",
+    "httpx>=0.28,<0.29",
+    "asyncpg>=0.30,<1",
+    "pydantic>=2.12,<3",
+    "sqlalchemy[asyncio]>=2.0,<2.1",
+]
+
+[project.optional-dependencies]
+dev = ["mypy>=1.14,<2", "pytest>=8.3,<10", "pytest-asyncio>=0.25,<2", "ruff>=0.11,<1"]
+
+[build-system]
+requires = ["uv_build==0.11.33"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests/unit"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "--strict-markers"
+
+[tool.ruff]
+extend-exclude = ['.tools', '.uv-cache', '.venv']
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "UP", "B", "ASYNC"]
+
+[tool.mypy]
+strict = true
+
+[dependency-groups]
+fixture = ['pytest>=8.3,<10']

@@ -1,0 +1,66 @@
+# 阶段 0 验收记录
+
+2026-12-20 · 本机 Windows PowerShell 与 Docker Desktop WSL2 · 依据 [V2.1 §12](forgeagent-v2.1-plan.md#roadmap)
+
+**阶段 0 本地出口通过。** 可以进入 D4 独立 Runner 开发。已验证受控题、迁移与模型协议。真实模型未调用，未申报 L1、L2 或 L3。远程 CI 结果见 [GitHub Actions](https://github.com/shuai-wk/ForgeAgent/actions/workflows/ci.yml)。[复现步骤](../README.md)
+
+## D1 · 环境与工程
+
+| 检查 | 本轮记录 |
+|---|---|
+| 工具链 | Git 2.45.2.windows.1，uv 0.14.0，独立 CPython 3.12.16。宿主原有 Python 3.10.9 未替换 |
+| 运行库 | FastAPI 0.168.3，Pydantic 2.14.4，HTTPX 0.28.1，SQLAlchemy 2.0.59，Alembic 1.20.1，asyncpg 0.32.0 |
+| 开发库 | pytest 9.2.0，pytest-asyncio 1.5.0，Ruff 0.17.8，mypy 1.20.2。完整依赖与哈希见 [uv.lock](../uv.lock) |
+| Linux | WSL2 docker-desktop，Linux 6.18.54.1-microsoft-standard-WSL2，Docker Engine 28.3.0，Compose 2.38.1-desktop.1，linux/amd64 |
+| 资源 | 引擎 12 个逻辑 CPU、8,244,740,096 字节内存。D 盘盘点时可用 131,287,961,600 字节。探针根文件系统可用 1,018,883,072,000 字节，虚拟磁盘视图不能当作宿主实际可用量 |
+| 路径 | D:\project\ForgeAgent 下 scripts/probe.py 只读挂到 /work/probe.py，临时仓库只挂所需文件到 /work。隐藏用例单独挂载，未挂载宿主根目录或 Docker Socket |
+| 探针 | Python 3.12.16，UID 65534，只读、仅 lo 网卡，无 Docker Socket。cpu.max 为 100000 100000，memory.max 为 536870912，pids.max 为 128，/tmp 为 134217728 字节 |
+| 代码检查 | uv lock --check、冻结同步、Ruff lint 与格式检查、严格 mypy 均通过，mypy 检查 13 个生产源文件。单测 25 通过，集成 7 通过 |
+
+**环境复盘**　初次 Ruff 扫描覆盖了仓库内生成的工具和缓存，导致本地临时解释器异常。已明确排除 .tools、.venv、.uv-cache，重装后核对扫描清单并全量复跑。首次构建不能假设已有 PyPI 索引缓存，依赖准备允许按锁下载并校验哈希，镜像构建步骤和样本执行保持断网。
+
+## D2 · 协议、迁移和库存样本
+
+[架构与 ADR](architecture.md) · [ER 与字段](database-design.md) · [任务和审批恢复](task-state-machine.md) · [执行授权](sandbox-security.md) · [代码视图](agent-design.md) · [样本清单](../fixtures/inventory/manifest.json)
+
+临时项目 forgeagent-p0-8be5a0f19fdf 使用 PostgreSQL 16.16，pgvector 0.8.7 可用，未建向量扩展。初始 public 表数为 0。[自动演练脚本](../scripts/check_database.py) 已执行，结果节选如下。
+
+```text
+alembic upgrade head
+alembic current
+0001 (head)
+alembic downgrade base
+alembic upgrade head
+alembic check
+No new upgrade operations detected.
+7 passed in 1.13s
+```
+
+测试库容器和临时网络均已删除。该迁移只创建项目、任务预算和调用账本。后续引入业务任务时复核组合外键，尚无上一个发布版本可做升级演练。
+
+[库存题验证脚本](../scripts/check_inventory.py) 输出节选。缺陷为同一订单重复取消导致重复退库。目标用例 test_duplicate_cancel 观测到 13 与期望 10 不符，另外两项均通过。脚本使用受信参考补丁，未生成代码。最终按标签查询无残留样本容器。
+
+```text
+image=sha256:11304cd167a2186b26b45f4aba4a9637cb0d736a4a47abc0a1ae93272591a92e
+baseline=83fff35db75b3f1b7102757d68caa92bf0c7bce5 normal=463b9774e455d139e98eb5a9c2fe0e4380dbee7a
+baseline: 3 tests, exit=1, expected failures=1
+reference: 3 tests, exit=0, expected failures=0
+acceptance: 2 tests, exit=0, expected failures=0
+normal: 3 tests, exit=0, expected failures=0
+```
+
+本轮文件 SHA-256 如下。样本提交随脚本在临时目录中重建，和平台仓库版本分开。
+
+| 文件 | SHA-256 |
+|---|---|
+| uv.lock | `e2bf3298dc6fd310e6ee7410b924fa62327a6d5bc4b5b096d352797ae7461391` |
+| private/reference.patch | `b105c3b779f9556579db53eaf5f53d302ac60034df6b016db344dbecb3d86b03` |
+| private/test_acceptance.py | `0e8fd1bc649adfcdecd91f43b03b6d10a6e64b7d70d01ce974a49db0404eb19b` |
+
+## D3 · 网关
+
+[协议和预算](model-gateway.md) · [单测](../tests/unit/test_gateway.py) · [持久账本集成测试](../tests/integration/test_postgres.py)
+
+- 禁用、授权范围不匹配、缺密钥、未定价、窗口超限或截止已过时无 HTTP 请求。模拟服务器验证请求体、拒绝重定向、临时错误至多三次、超时及非法响应。固定回放通过同一个结构校验与结算流程。
+- 并发争用项目次数、任务次数、Token 和费用时每组仅有 1 个预留成功。UNKNOWN 继续占额度，重复结算被拒绝。重新创建账本实例后不能重复预留同一物理尝试，未完成记录仍计入额度。跨项目、负金额和重复键在事务中回滚。
+- 无真实供应商、仓库外发及费用授权，未向模型服务发送请求。模型效果、真实延迟和实际费用未测。D4～D6 仍需完成服务端原子授权消费、容器硬超时和独立可信验收。D7 验证 LangGraph 恢复行为，D8 的单题可行性试跑不单独构成 L2。

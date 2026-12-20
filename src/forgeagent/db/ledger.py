@@ -1,0 +1,108 @@
+"""Short transactions around a provider call. No model I/O under row locks."""
+
+from decimal import Decimal
+from uuid import UUID
+
+import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from forgeagent.llm.contracts import GatewayError, Reservation, Usage
+
+from .schema import budgets, calls, projects
+
+
+class PostgresLedger:
+    def __init__(self, engine: AsyncEngine) -> None:
+        self.engine = engine
+
+    async def reserve(self, entry: Reservation) -> None:
+        c = calls.c
+        scope = c.project_id == entry.project_id
+        totals = (
+            sa.select(
+                sa.func.count(),
+                sa.func.coalesce(
+                    sa.func.sum(
+                        sa.func.coalesce(
+                            c.input_tokens + c.output_tokens, c.reserved_input + c.reserved_output
+                        )
+                    ),
+                    0,
+                ),
+                sa.func.coalesce(sa.func.sum(sa.func.coalesce(c.actual_cost, c.reserved_cost)), 0),
+            )
+            .select_from(calls)
+            .where(scope)
+        )
+        async with self.engine.begin() as conn:
+            # READ COMMITTED: lock first, then count using a fresh statement snapshot.
+            project = (
+                (
+                    await conn.execute(
+                        sa.select(projects)
+                        .where(projects.c.id == entry.project_id)
+                        .with_for_update()
+                    )
+                )
+                .mappings()
+                .one_or_none()
+            )
+            task = (
+                (
+                    await conn.execute(
+                        sa.select(budgets)
+                        .where(
+                            budgets.c.project_id == entry.project_id,
+                            budgets.c.task_id == entry.task_id,
+                        )
+                        .with_for_update()
+                    )
+                )
+                .mappings()
+                .one_or_none()
+            )
+            if project is None or task is None:
+                raise GatewayError("MISSING_BUDGET")
+            for limit, query in (
+                (project, totals),
+                (task, totals.where(c.task_id == entry.task_id)),
+            ):
+                count, tokens, cost = (await conn.execute(query)).one()
+                if (
+                    count >= limit["max_calls"]
+                    or tokens + entry.reserved_input + entry.reserved_output > limit["max_tokens"]
+                    or cost + entry.reserved_cost > limit["max_cost"]
+                ):
+                    raise GatewayError("BUDGET_EXHAUSTED")
+            statement = insert(calls).values(**entry.model_dump(), status="RESERVED")
+            inserted = await conn.scalar(statement.on_conflict_do_nothing().returning(c.request_id))
+            if inserted is None:
+                raise GatewayError("DUPLICATE_REQUEST")
+
+    async def finish(
+        self,
+        request_id: UUID,
+        usage: Usage | None,
+        cost: Decimal | None,
+        elapsed_ms: int,
+        error: str | None,
+    ) -> None:
+        async with self.engine.begin() as conn:
+            result = await conn.execute(
+                calls.update()
+                .where(
+                    calls.c.request_id == request_id,
+                    calls.c.status == "RESERVED",
+                )
+                .values(
+                    status="SETTLED" if usage else "UNKNOWN",
+                    actual_cost=cost,
+                    input_tokens=usage.input_tokens if usage else None,
+                    output_tokens=usage.output_tokens if usage else None,
+                    elapsed_ms=elapsed_ms,
+                    error_code=error,
+                )
+            )
+            if result.rowcount != 1:
+                raise GatewayError("RESERVATION_NOT_OPEN")
