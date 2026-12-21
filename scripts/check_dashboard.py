@@ -52,14 +52,31 @@ def main() -> None:
             expect(page.locator("#output")).to_contain_text("queued")
             page.get_by_role("button", name="取消任务").click()
             expect(page.locator("#output")).to_contain_text("CANCELLED")
+            page.on("dialog", lambda dialog: dialog.accept())
             if os.getenv("FORGEAGENT_CHECK_TASKS") == "1":
                 with services(api=False):
+                    page.locator("#catalog").select_option(index=1)
+                    page.locator("#import").click()
+                    expect(page.locator("#indexState")).to_contain_text("已发布", timeout=90000)
+                    page.locator("#question").fill("Parcel.units")
+                    page.locator("#search button").click()
+                    page.locator("#hits button").filter(has_text="Parcel.units").first.click()
+                    expect(page.locator("#code")).to_contain_text("INVALID_WEIGHT")
+                    page.locator("#rebuild").click()
+                    expect(page.locator("#history option:checked")).to_contain_text(
+                        "第 2 代 · 当前", timeout=60000
+                    )
+                    page.locator("#history").select_option(index=1)
+                    page.locator("#rollback").click()
+                    expect(page.locator("#history option:checked")).to_contain_text(
+                        "第 1 代 · 当前"
+                    )
+                    print("Index, search, citation and rollback passed", flush=True)
                     page.locator("#submitJob").click()
                     expect(page.locator("#output")).to_contain_text("patch_sha256", timeout=100000)
                     expect(page.locator("#output")).to_contain_text("SUCCEEDED")
                     expect(page.locator("#output")).to_contain_text("acceptance")
                     print("Browser to Runner and back passed", flush=True)
-            page.on("dialog", lambda dialog: dialog.accept())
             page.locator("#archive").click()
             expect(page.locator("#status")).to_contain_text("已归档")
             expect(page.locator("#add")).to_be_hidden()

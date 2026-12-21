@@ -1,4 +1,10 @@
-# 数据库设计 · 0003
+# 数据库设计 · 0004
+
+[0004 迁移](../migrations/versions/0004_index.py) 启用 vector 扩展。repositories 以项目和目录标识唯一，repository_versions 以仓库和提交唯一，index_builds 以版本和代次唯一。index_batches 以构建和批次号唯一，编号 0 指协调器。code_files 在一个构建内路径唯一，code_chunks 的文件和批次通过复合外键限定到同一构建。embedding 为可空 vector(256)，只允许全部向量就绪后切换活动指针。详见[索引生命周期](rag-design.md)。
+
+旧项目首次导入后才出现仓库。回退前停止各服务，备份六张表及对应的 import、reindex 幂等记录。降级只删除索引表，保留可能被共享的 vector 扩展。若在持久环境重新升级，须恢复配套快照与幂等数据，避免旧 ID 指向不存在的构建。仅在临时库中演练。
+
+## 0003 可靠任务
 
 [0003 迁移](../migrations/versions/0003_tasks.py) 新增 tasks、task_attempts、task_events、outbox_events、checkpoints 和 runner_operations。tasks 的项目与任务组合外键引用 task_budgets，保留旧版独立 CLI 的无任务账本。任务行的 seq 同时充当写版本和事件序号。一个任务最多有一条 closed 为空的尝试。事件以任务和序号为主键，分发与通知通过复合外键关联事件。操作 ID 唯一，启动与检查点关联同一个任务尝试。调度和回收时序见[状态机](task-state-machine.md)。
 
@@ -59,6 +65,6 @@ erDiagram
 1. 在 READ COMMITTED 短事务按项目、任务顺序锁定额度行。分别汇总该项目和任务内所有物理请求。已知用量取实际值，RESERVED 与 UNKNOWN 取全额预留。任何上限不足或缺少配置均拒绝。
 2. 插入 RESERVED 并提交，释放锁后发起请求。重试复用逻辑 ID，独占新请求 ID 和预留。唯一键冲突终止重复提交。
 3. 只允许把自己的 RESERVED 改写一次。响应即使用于业务的 JSON 不合格，只要用量可信仍正常结算。超时、中断或用量缺失记 UNKNOWN。若进程直接退出，保留 RESERVED 并冻结额度，后续回收器须先核对在途请求，确认失联再转 UNKNOWN。对账依赖供应商明细或人工决定。
-4. 本阶段按调用记录聚合，后续数据量增长后再评估累计表。pgvector 镜像已固定，向量扩展与索引在 D20 接入。
+4. 本阶段按调用记录聚合，后续数据量增长后再评估累计表。pgvector 镜像已固定，向量扩展与代码索引在 0004 接入。
 
 空库、回退和再升级见 [验收记录](progress.md)。降级 base 会删除全部业务表，仅在无持久数据的测试库演练。

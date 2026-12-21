@@ -65,7 +65,8 @@ def publish(mid: UUID, tid: UUID, generation: int, route: str = "repair") -> Non
         connection.ensure_connection(max_retries=0)
         channel = connection.channel()
         dead(channel).declare()
-        queues["repair"](channel).declare()
+        target = route if route in ("embed", "index") else "repair"
+        queues[target](channel).declare()
         returned = []
 
         def failed(*args: Any) -> None:
@@ -73,7 +74,9 @@ def publish(mid: UUID, tid: UUID, generation: int, route: str = "repair") -> Non
 
         producer = Producer(channel, exchange, on_return=failed)
         msg = app.amqp.create_task_message(
-            str(mid), "forgeagent.repair", args=(str(tid), generation)
+            str(mid),
+            "forgeagent.build" if target != "repair" else "forgeagent.repair",
+            args=(str(tid), generation),
         )
         producer.publish(
             msg.body,
@@ -124,3 +127,31 @@ def repair(*args: Any, **kwargs: Any) -> None:
 
 
 app.task(name="forgeagent.repair", typing=False)(repair)
+
+
+async def build_one(batch: UUID, attempt: int) -> None:
+    from forgeagent.indexing.build import run_batch
+
+    db = create_async_engine(test_database_url(), hide_parameters=True, pool_size=1, max_overflow=0)
+    try:
+        await run_batch(db, batch, attempt)
+    finally:
+        await db.dispose()
+
+
+def build(*args: Any, **kwargs: Any) -> None:
+    if (
+        kwargs
+        or len(args) != 2
+        or not isinstance(args[0], str)
+        or type(args[1]) is not int
+        or not 1 <= args[1] <= 4
+    ):
+        raise Reject("INVALID_ENVELOPE", requeue=False)
+    try:
+        asyncio.run(build_one(UUID(args[0]), args[1]))
+    except Exception:
+        raise Reject("INDEX_INTERRUPTED", requeue=False) from None
+
+
+app.task(name="forgeagent.build", typing=False)(build)

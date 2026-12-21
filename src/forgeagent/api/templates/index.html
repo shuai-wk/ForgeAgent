@@ -22,6 +22,14 @@ span,h1{overflow-wrap:anywhere}#note{color:#982417}#actions{margin-top:22px}#mem
 #jobs{margin-top:22px;border-top:1px solid #dbe4e1;padding-top:18px}
 #output{max-height:340px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:#f4f6f5;padding:14px}
 #output:empty{display:none}
+#indexPanel{margin-top:24px;padding:22px 0;border-block:1px solid #dbe4e1}
+#indexPanel select{max-width:100%;flex:1}
+#indexPanel .row{border:none;padding:6px 0}
+#code{background:#102e32;color:#e1f4ee;padding:16px;overflow:auto;max-height:350px;border-radius:9px}
+#code:empty,#hits:empty{display:none}
+#hits button,#tree button{font-size:14px;text-align:left;overflow-wrap:anywhere}
+#hits p{font-size:13px;margin:4px 0 10px}
+#indexState{margin:12px 0;font-size:14px}
 </style>
 <header><strong><b>◈</b> ForgeAgent</strong><button id="logout" hidden>退出登录</button></header>
 <main>
@@ -42,6 +50,18 @@ span,h1{overflow-wrap:anywhere}#note{color:#982417}#actions{margin-top:22px}#mem
 <form id="add" hidden><input required id="person" aria-label="成员用户名" placeholder="已有账号的用户名"><select id="role" aria-label="新增角色"></select><button>添加成员</button></form>
 <div id="members"></div>
 <div id="actions"><button id="archive" class="soft" hidden>归档项目</button> <button id="remove" class="danger" hidden>申请删除</button></div>
+<div id="indexPanel" hidden>
+<h2>代码索引</h2>
+<div class="row" id="importRow"><select aria-label="已审核的仓库与提交" id="catalog"></select><button id="import">导入版本</button></div>
+<div class="row"><select id="history" aria-label="索引代次"></select><button class="soft" id="refreshIndex">刷新</button></div>
+<div class="row" id="indexActions"><button id="rebuild" class="soft">增量重建</button><button id="rollback" class="soft">设为当前版本</button></div>
+<p id="indexState" role="status"></p>
+<div id="browse" hidden>
+<form id="search"><input aria-label="搜索代码" id="question" required maxlength="512" placeholder="搜索函数、类或业务逻辑"><button>搜索</button></form>
+<div id="tree" class="row"></div>
+<div id="hits"></div>
+<pre id="code" tabindex="0"></pre>
+</div></div>
 <div id="jobs" hidden>
 <h2>修复任务</h2>
 <p>{{ sample.instruction }}（离线回放）</p>
@@ -103,6 +123,7 @@ function button(text,fn,style='soft'){
   node.textContent=text;node.onclick=act(fn);node.className=style;return node;
 }
 const states={active:'进行中',archived:'已归档 · 只读',deleting:'删除申请已受理 · 等待清理'};
+{% include "indexing.js" %}
 let generation=0;
 const sample={{ sample|tojson }};
 let feed;
@@ -152,6 +173,7 @@ async function listJobs(version){
 }
 async function render(id){
   const version=++generation;
+  el('indexPanel').hidden=true;clearTimeout(indexTimer);
   stopFeed();el('jobs').hidden=true;el('jobList').replaceChildren();
   const items=await all(projects);
   if(version!==generation)return;
@@ -169,6 +191,8 @@ async function render(id){
   el('status').textContent=states[project.status]+' · '+project.role+' · '+people.length+' 位成员';
   el('archive').hidden=el('add').hidden=!project.permissions.manage;
   el('remove').hidden=!project.permissions.delete;
+  await indexes(project,version);
+  if(version!==generation)return;
   if(project.role!=='Viewer'){
     el('jobs').hidden=false;
     const submit=el('submitJob');

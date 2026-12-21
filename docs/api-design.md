@@ -1,4 +1,4 @@
-# 身份、项目与任务 API · D9～D19
+# 身份、项目、任务和代码检索 API · D9～D25
 
 前缀 `/v1`，JSON。示例中的 ID 为占位符。完整字段和类型见本地 `/docs`。默认仅本机演示，不向公网开放。项目写操作在事务内先锁项目再重新检查成员。修改成员、归档和删除申请均递增 permission_version，同事务写审计。
 
@@ -15,20 +15,20 @@
 |---|---|
 | POST /projects | `{"name":"demo"}` → 201，创建者为 Owner，初始模型预算为零 |
 | GET /projects?limit=20 | `{"items":[{"id":"<pid>","name":"demo","status":"active","role":"Owner"}],"has_more":false,"next_cursor":null}` |
-| GET /projects/{pid} | 详情另含 permission_version 和 permissions，manage、delete、repair、import 表达角色与状态允许的动作。已接入离线任务，导入待后续实现 |
+| GET /projects/{pid} | 详情另含 permission_version 和 permissions，manage、delete、repair、import 表达角色与状态允许的动作。已接入离线任务和受控导入 |
 | PATCH /projects/{pid} | Owner 发送 `{"name":"new"}` 改名或 `{"archive":true}` 归档。归档后只允许读取与申请删除 |
 | GET /projects/{pid}/members | 同上分页，成员项为 `{"id":"<uid>","username":"bob","role":"Viewer"}`。追加 /{uid} 读取单项 |
 | POST /projects/{pid}/members | Owner 发送 `{"username":"bob","role":"Developer"}` → 201，返回成员 id 和 role |
 | PATCH 或 DELETE /projects/{pid}/members/{uid} | Owner 发送 `{"role":"Viewer"}` 或无体移除。移除后 role 为 null。最后一位 Owner 降级或移除返回 409 |
 | DELETE /projects/{pid} | Owner 带 Idempotency-Key 和 `{"confirm_name":"demo"}` → 202，`{"cleanup_id":"<id>","status":"pending"}`。同用户、项目、操作、键和参数重放返回原 ID，异参冲突 409。项目进入 deleting，记录持续保留。D41 接入实际清理 |
 
-列表按 UUID 升序，默认 20，最多 100。将 next_cursor 作为 cursor 传回，同一签名游标不可跨用户或项目使用。非成员访问项目返回 404，已知项目内权限不足返回 403。Developer 和 Viewer 均能读取成员，不能管理项目。Developer 在活动项目另有后续导入和修复权限。
+列表按 UUID 升序，默认 20，最多 100。将 next_cursor 作为 cursor 传回，同一签名游标不可跨用户或项目使用。非成员访问项目返回 404，已知项目内权限不足返回 403。Developer 和 Viewer 均能读取成员，不能管理项目。Developer 在活动项目另有导入和修复权限。
 
 ## 失败与限流
 
 错误示例为 `{"code":"RATE_LIMIT","message":"请求过于频繁","request_id":"<uuid>","retryable":true}`。429 带 Retry-After 秒数。入口按连接来源共享注册与登录额度 20 次/分钟，普通接口按用户 120 次/分钟，已授权项目路径另按项目 600 次/分钟。Redis Lua 使用服务端时间连续补充令牌。Redis 不可用时拒绝登录注册，普通访问仍检查 PostgreSQL，不依赖缓存授权。
 
-成员和会话直接读库。符号元数据缓存先检查项目访问权，再按项目、版本、构建代次、权限版本和符号摘要分键。命中保留 30～39 秒，缺失保留 5 秒。进程内合并同键请求，最多 8 个并行缓存回源。无权限结果不入缓存。当前由合成符号加载器验证，实际仓库版本解析和索引在后续阶段接入。
+成员和会话直接读库。符号元数据缓存先检查项目访问权，再按项目、版本、构建代次、权限版本和符号摘要分键。命中保留 30～39 秒，缺失保留 5 秒。进程内合并同键请求，最多 8 个并行缓存回源。无权限结果不入缓存。符号缓存由合成加载器验证。阶段 4 检索从 PostgreSQL 读取固定构建，不共享用户查询缓存。
 
 ## 离线修复任务
 
@@ -54,3 +54,21 @@ event: task
 data: {"task_id":"<uuid>","seq":6,"state":"RUNNING","phase":"verified","attempt":1,"actor":null,"request_id":"<uuid>","created_at":"2026-12-21T07:30:00+00:00","version":1}
 
 ```
+
+## 受控仓库、索引和搜索
+
+接口使用 /v1 前缀。登录后 GET /catalog 列出可导入的 catalog_id、revision 和 snapshot。Owner、Developer 可以在活动项目导入、重建和切换代次。成员均可读取已发布代码和检索，跨项目返回 404。只接受固定提交，不收路径、URL 或上传文件。
+
+| 方法及路径 | 输入与返回 |
+|---|---|
+| POST /projects/{pid}/repositories | 带 Idempotency-Key，发送 `{"catalog_id":"shipping","revision":"e47d4625dbc327610769b1d8a8677894d1efe1aa"}`，返回 202 和 `{"task_id":"<build>","repository_id":"<rid>","version_id":"<vid>","generation":1}`。键冲突 409，未登记 422 |
+| GET /projects/{pid}/repositories | 分页列仓库、当前版本和活动代次。首次发布前 current_version 为空 |
+| GET /repositories/{rid}/versions | 分页列版本各代次，含 revision、state、active、latest、manifest、count、reused 和 error |
+| POST /repositories/{rid}/reindex | 带 Idempotency-Key，发送 `{"revision":"<已导入提交>","full":false}`，返回与导入相同的 202 结构 |
+| GET /index-builds/{task_id} | 索引任务专用详情，含每批尝试号和输出数。BUILDING 构建中，READY 可查询，SUPERSEDED 已由新构建替代，FAILED 保留原因 |
+| POST /versions/{vid}/activate/{generation} | 无请求体。切换到指定已发布代次，返回 version_id 和 generation。可用于回退 |
+| GET /versions/{vid}/files?generation=1 | 分页文件树，返回文件 ID、路径、摘要和解析降级标记。省略代次时使用活动指针 |
+| GET /versions/{vid}/files/{fid}?generation=1&start=11&end=15 | 返回固定提交、代次、行区间、总行数和原文 text。以 1 起算，最多 200 行。跨代文件 ID 返回 404 |
+| POST /projects/{pid}/search | 发送 `{"version_id":"<vid>","generation":1,"question":"Parcel.units","top_k":5}`。question 最长 512 字符，top_k 为 1～20，默认 5。无可用活动索引时返回 409 |
+
+搜索响应包含 version_id、generation、revision、mode、elapsed_ms 和 items。命中项包含 file_id、path、symbol、first_line、last_line、first_column、text、syntax、imports、score、ranks 与 related。ranks 按命中通道返回从 1 起的名次。mode 为 hybrid 或 lexical_only。需要稳定引用时始终传回原版本、代次和文件 ID，不能通过当前指针猜测旧引用。

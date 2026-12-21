@@ -24,15 +24,15 @@ def services(*, api: bool) -> Iterator[list[subprocess.Popen[bytes]]]:
                 "-c",
                 "1",
                 "-Q",
-                "fa.repair",
+                "fa." + queue,
                 "-n",
-                f"repair{n}@%h",
+                f"{queue}{n}@%h",
                 "--without-mingle",
                 "--without-gossip",
                 "-l",
                 "WARNING",
             ]
-            for n in (1, 2)
+            for queue, n in (("repair", 1), ("repair", 2), ("index", 1), ("embed", 1), ("embed", 2))
         ],
         [
             "uvicorn",

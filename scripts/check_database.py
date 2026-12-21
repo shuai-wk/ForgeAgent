@@ -54,7 +54,7 @@ def main() -> None:
             "(SELECT count(*) FROM pg_tables WHERE schemaname='public')",
         )
         for action in (
-            ("upgrade", "0002"),
+            ("upgrade", "0003"),
             ("upgrade", "head"),
             ("current",),
             ("downgrade", "base"),
@@ -72,6 +72,8 @@ def main() -> None:
         if os.getenv("FORGEAGENT_CHECK_UI") == "1":
             run(python, "scripts/check_dashboard.py")
         run(python, "-m", "pytest", "-q", "--tb=short", "tests/integration")
+        if os.getenv("FORGEAGENT_EVAL_INDEX") == "1":
+            run(python, "scripts/evaluate_index.py")
     finally:
         run(*compose, "down", "--volumes")
 

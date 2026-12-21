@@ -23,7 +23,7 @@ async def engine():
     try:
         async with db.connect() as conn:
             assert await conn.scalar(sa.text("select current_database()")) == "forgeagent_test"
-            assert await conn.scalar(sa.text("select version_num from alembic_version")) == "0003"
+            assert await conn.scalar(sa.text("select version_num from alembic_version")) == "0004"
         yield db
     finally:
         await db.dispose()

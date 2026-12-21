@@ -1,6 +1,8 @@
 # ForgeAgent
 
-按 [V2.1 开发基线](docs/forgeagent-v2.1-plan.md) 实施。当前交付 **阶段 3 · 可靠任务平台**。在项目页异步提交固定库存题，查看实时进度、取消任务或读取复测报告与补丁。PostgreSQL 管理执行权，RabbitMQ 和 Celery 分发任务，Redis 唤醒 SSE。演示仅用离线回放。详见 [API 契约](docs/api-design.md) 和 [故障恢复](docs/task-state-machine.md)。
+按 [V2.1 开发基线](docs/forgeagent-v2.1-plan.md) 实施。当前交付 **阶段 4 · 代码索引与检索**。在项目工作台导入审核过的库存和运费快照，执行 BM25、符号与 pgvector 混合检索，按固定代次跳转原文。[索引设计](docs/rag-design.md) · [离线调试排名](docs/evidence/phase4/ranking.json)
+
+在项目页异步提交固定库存题，查看实时进度、取消任务或读取复测报告与补丁。PostgreSQL 管理执行权，RabbitMQ 和 Celery 分发任务，Redis 唤醒 SSE。演示仅用离线回放。详见 [API 契约](docs/api-design.md) 和 [故障恢复](docs/task-state-machine.md)。
 
 [验收证据](docs/progress.md) · [真实单题报告](docs/evidence/phase1/live.json) · [补丁](docs/evidence/phase1/repair.patch) · [架构与边界](docs/architecture.md) · [开发规范](AGENTS.md)
 
@@ -36,17 +38,27 @@ FastAPI 的 `GET /healthz` 由 HTTPX ASGI 测试覆盖，只表示进程存活�
 uv run --frozen python scripts/check_database.py
 ```
 
-脚本创建一次性 PostgreSQL、Redis 和随机口令，默认使用回环端口 55432、56379。若占用，调整 FORGEAGENT_TEST_PORT、FORGEAGENT_REDIS_PORT。执行 0002 → 0003、降级、再升级、结构比对和集成测试后清理。无需创建 .env。
+脚本创建一次性 PostgreSQL、Redis 和随机口令，默认使用回环端口 55432、56379。若占用，调整 FORGEAGENT_TEST_PORT、FORGEAGENT_REDIS_PORT。执行 0003 → 0004、降级、再升级、结构比对和集成测试后清理。无需创建 .env。
 
 可选页面测试使用本机 Edge 和端口 58193。PowerShell 设置 `$env:FORGEAGENT_CHECK_UI="1"`，改用 `uv run --frozen --with playwright python scripts/check_database.py`。完成后执行 `Remove-Item Env:FORGEAGENT_CHECK_UI`。
 
-完整离线演练还要先按第 3 节准备并验证 Runner 镜像。仅在受信工作树运行。RabbitMQ 使用回环端口 55672，可用 FORGEAGENT_AMQP_PORT 调整。脚本会停止和恢复本次专用 Broker、注入 Worker 退出、跑双用户复测和 30 个调度对照，再清理临时栈。两项开关同时开启时还验证从页面提交到补丁返回的流程。
+完整离线演练还要先按第 3 节准备并验证 Runner 镜像。仅在受信工作树运行。RabbitMQ 使用回环端口 55672，可用 FORGEAGENT_AMQP_PORT 调整。脚本会停止和恢复本次专用 Broker、注入 Worker 退出、跑双用户复测和 30 个调度对照，再清理临时栈。两项开关同时开启时还验证浏览器导入、向量批次、搜索、源码跳转、重建、回退以及修复报告返回。
 
 ```powershell
 $env:FORGEAGENT_CHECK_TASKS = "1"
 $env:FORGEAGENT_CHECK_UI = "1"
 try { uv run --frozen --with playwright python scripts/check_database.py }
 finally { Remove-Item Env:FORGEAGENT_CHECK_TASKS, Env:FORGEAGENT_CHECK_UI }
+```
+
+### 复算离线检索基线
+
+在测试栈关闭后执行以下命令。脚本在一次性库中直接驱动与 Worker 相同的构建和查询服务，重写 [ranking.json](docs/evidence/phase4/ranking.json)。计时和执行计划因机器与缓存而异。
+
+```powershell
+$env:FORGEAGENT_EVAL_INDEX = "1"
+try { uv run --frozen python scripts/check_database.py }
+finally { Remove-Item Env:FORGEAGENT_EVAL_INDEX }
 ```
 
 ### 启动本地项目工作台
@@ -63,7 +75,7 @@ uv run --frozen alembic upgrade head
 uv run --frozen python scripts/task_demo.py
 ```
 
-打开 [localhost:8000](http://localhost:8000)，使用支持 localhost Secure Cookie 的浏览器。注册登录、创建项目，点击「提交库存修复」。可以离开页面后重新选取任务。只有 Owner 可以查看其他成员的任务。另一个终端可用 `uv run --frozen forgeagent projects` 列出自己的项目。等任务结束后按 Ctrl+C 停止前台进程，在原终端执行 `docker compose -p forgeagent-demo --profile test down --volumes`。删除申请只登记清理 ID，后续阶段执行清理。
+打开 [localhost:8000](http://localhost:8000)，使用支持 localhost Secure Cookie 的浏览器。注册登录并创建项目。选择 shipping 的 e47d4625 提交，点击「导入版本」，等待「已发布」。搜索 Parcel.units 并点击结果打开原文。点击「增量重建」后可以选择第一代，再点「设为当前版本」回退。也可导入 be08552a 查看重命名后的 parcels.py。修复演示仍只针对库存题，点击「提交库存修复」启动。可以离开页面后重新选取任务。只有 Owner 可以查看其他成员的任务。另一个终端可用 `uv run --frozen forgeagent projects` 列出自己的项目。等任务结束后按 Ctrl+C 停止前台进程，在原终端执行 `docker compose -p forgeagent-demo --profile test down --volumes`。删除申请只登记清理 ID，后续阶段执行清理。
 
 ### 3. 验证固定镜像与库存题（独立 CLI 回归）
 

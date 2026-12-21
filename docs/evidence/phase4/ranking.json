@@ -1,0 +1,1768 @@
+{
+  "model": "local-token-hash-v1-256",
+  "parser": "ast-md-v2",
+  "python": "3.12.16",
+  "system": "Windows",
+  "architecture": "AMD64",
+  "logical_cpus": 12,
+  "settings": {
+    "top_k": 10,
+    "concurrency": 1,
+    "warmup": 0,
+    "rerank": false,
+    "rrf_k": 60
+  },
+  "catalog": {
+    "inventory": {
+      "83fff35db75b3f1b7102757d68caa92bf0c7bce5": "25a0dd80dff532c3f005aeb188744323fade8d37ae2bfd878522f473c17dd285"
+    },
+    "shipping": {
+      "e47d4625dbc327610769b1d8a8677894d1efe1aa": "1476e65bec7bcba1feae7458b9517bb49fe07f69142f972717274e117ca0ace6",
+      "be08552ad396f8d404adfaea121fa4ddbcb4d7e2": "ca150f75c2f596d6647944820df0481426330bd038f86dcbcd1c25e6a6e10c56"
+    }
+  },
+  "qa_hash": "87c4aaaec94fff842cbbd64d9cce8b12c451b80b9b24fe93590a3cf478f09de2",
+  "lock_hash": "a7e975bd37399aeba235511e08dab203e84caa81c8155d8c41076d451455388b",
+  "summary": {
+    "recall5": 0.82667,
+    "rr10": 0.70667,
+    "p95_ms": 16.132,
+    "answerable": 25,
+    "unanswerable_with_hits": 5
+  },
+  "plans": {
+    "83fff35db75b3f1b7102757d68caa92bf0c7bce5": [
+      "Limit (actual time=0.041..0.042 rows=1 loops=1)",
+      "  Buffers: shared hit=23",
+      "  ->  Sort (actual time=0.040..0.041 rows=1 loops=1)",
+      "        Sort Key: ((code_chunks.embedding <=> '<query>'::vector(256))), ((code_files.path)::text) COLLATE \"C\", code_chunks.first_line, code_chunks.first_column",
+      "        Sort Method: quicksort  Memory: 25kB",
+      "        Buffers: shared hit=23",
+      "        ->  Nested Loop (actual time=0.027..0.028 rows=1 loops=1)",
+      "              Buffers: shared hit=20",
+      "              ->  Bitmap Heap Scan on code_files (actual time=0.005..0.006 rows=2 loops=1)",
+      "                    Recheck Cond: (build_id = '<build>'::uuid)",
+      "                    Heap Blocks: exact=1",
+      "                    Buffers: shared hit=2",
+      "                    ->  Bitmap Index Scan on code_files_build_id_id_key (actual time=0.003..0.003 rows=2 loops=1)",
+      "                          Index Cond: (build_id = '<build>'::uuid)",
+      "                          Buffers: shared hit=1",
+      "              ->  Index Scan using code_chunks_build_id_file_id_first_line_first_column_key on code_chunks (actual time=0.009..0.009 rows=0 loops=2)",
+      "                    Index Cond: ((build_id = '<build>'::uuid) AND (file_id = code_files.id))",
+      "                    Filter: ((embedding <=> '<query>'::vector(256)) < '1'::double precision)",
+      "                    Rows Removed by Filter: 4",
+      "                    Buffers: shared hit=18",
+      "Planning:",
+      "  Buffers: shared hit=14",
+      "Planning Time: 0.209 ms",
+      "Execution Time: 0.065 ms"
+    ],
+    "e47d4625dbc327610769b1d8a8677894d1efe1aa": [
+      "Limit (actual time=0.053..0.055 rows=5 loops=1)",
+      "  Buffers: shared hit=18",
+      "  ->  Sort (actual time=0.053..0.054 rows=5 loops=1)",
+      "        Sort Key: ((code_chunks.embedding <=> '<query>'::vector(256))), ((code_files.path)::text) COLLATE \"C\", code_chunks.first_line, code_chunks.first_column",
+      "        Sort Method: quicksort  Memory: 25kB",
+      "        Buffers: shared hit=18",
+      "        ->  Nested Loop (actual time=0.029..0.046 rows=5 loops=1)",
+      "              Buffers: shared hit=18",
+      "              ->  Bitmap Heap Scan on code_files (actual time=0.012..0.013 rows=4 loops=1)",
+      "                    Recheck Cond: (build_id = '<build>'::uuid)",
+      "                    Heap Blocks: exact=1",
+      "                    Buffers: shared hit=2",
+      "                    ->  Bitmap Index Scan on code_files_build_id_id_key (actual time=0.007..0.008 rows=4 loops=1)",
+      "                          Index Cond: (build_id = '<build>'::uuid)",
+      "                          Buffers: shared hit=1",
+      "              ->  Index Scan using code_chunks_build_id_file_id_first_line_first_column_key on code_chunks (actual time=0.005..0.007 rows=1 loops=4)",
+      "                    Index Cond: ((build_id = '<build>'::uuid) AND (file_id = code_files.id))",
+      "                    Filter: ((embedding <=> '<query>'::vector(256)) < '1'::double precision)",
+      "                    Rows Removed by Filter: 1",
+      "                    Buffers: shared hit=16",
+      "Planning Time: 0.208 ms",
+      "Execution Time: 0.091 ms"
+    ],
+    "be08552ad396f8d404adfaea121fa4ddbcb4d7e2": [
+      "Limit (actual time=0.079..0.081 rows=5 loops=1)",
+      "  Buffers: shared hit=21",
+      "  ->  Sort (actual time=0.079..0.079 rows=5 loops=1)",
+      "        Sort Key: ((code_chunks.embedding <=> '<query>'::vector(256))), ((code_files.path)::text) COLLATE \"C\", code_chunks.first_line, code_chunks.first_column",
+      "        Sort Method: quicksort  Memory: 25kB",
+      "        Buffers: shared hit=21",
+      "        ->  Nested Loop (actual time=0.023..0.071 rows=5 loops=1)",
+      "              Join Filter: (code_chunks.file_id = code_files.id)",
+      "              Rows Removed by Join Filter: 10",
+      "              Buffers: shared hit=21",
+      "              ->  Index Scan using code_chunks_build_id_file_id_first_line_first_column_key on code_chunks (actual time=0.015..0.042 rows=5 loops=1)",
+      "                    Index Cond: (build_id = '<build>'::uuid)",
+      "                    Filter: ((embedding <=> '<query>'::vector(256)) < '1'::double precision)",
+      "                    Rows Removed by Filter: 3",
+      "                    Buffers: shared hit=11",
+      "              ->  Bitmap Heap Scan on code_files (actual time=0.002..0.002 rows=3 loops=5)",
+      "                    Recheck Cond: (build_id = '<build>'::uuid)",
+      "                    Heap Blocks: exact=5",
+      "                    Buffers: shared hit=10",
+      "                    ->  Bitmap Index Scan on code_files_build_id_id_key (actual time=0.001..0.001 rows=4 loops=5)",
+      "                          Index Cond: (build_id = '<build>'::uuid)",
+      "                          Buffers: shared hit=5",
+      "Planning Time: 0.142 ms",
+      "Execution Time: 0.112 ms"
+    ]
+  },
+  "results": [
+    {
+      "id": "inventory-dev-01",
+      "ranking": [
+        {
+          "span": "test_inventory.py:6-6",
+          "matches": [],
+          "ranks": {
+            "vector": 1
+          },
+          "score": 0.01639344
+        },
+        {
+          "span": "test_inventory.py:12-13",
+          "matches": [],
+          "ranks": {
+            "vector": 2
+          },
+          "score": 0.01612903
+        }
+      ],
+      "recall5": 0.0,
+      "rr10": 0,
+      "elapsed_ms": 20.179
+    },
+    {
+      "id": "inventory-dev-02",
+      "ranking": [
+        {
+          "span": "test_inventory.py:12-13",
+          "matches": [],
+          "ranks": {
+            "vector": 1
+          },
+          "score": 0.01639344
+        },
+        {
+          "span": "inventory.py:12-15",
+          "matches": [
+            0
+          ],
+          "ranks": {
+            "vector": 2
+          },
+          "score": 0.01612903
+        },
+        {
+          "span": "test_inventory.py:15-18",
+          "matches": [],
+          "ranks": {
+            "vector": 3
+          },
+          "score": 0.01587302
+        },
+        {
+          "span": "test_inventory.py:7-10",
+          "matches": [],
+          "ranks": {
+            "vector": 4
+          },
+          "score": 0.015625
+        }
+      ],
+      "recall5": 1.0,
+      "rr10": 0.5,
+      "elapsed_ms": 12.455
+    },
+    {
+      "id": "inventory-dev-03",
+      "ranking": [
+        {
+          "span": "test_inventory.py:12-13",
+          "matches": [],
+          "ranks": {
+            "vector": 1
+          },
+          "score": 0.01639344
+        },
+        {
+          "span": "test_inventory.py:15-18",
+          "matches": [
+            0
+          ],
+          "ranks": {
+            "vector": 2
+          },
+          "score": 0.01612903
+        },
+        {
+          "span": "test_inventory.py:7-10",
+          "matches": [],
+          "ranks": {
+            "vector": 3
+          },
+          "score": 0.01587302
+        },
+        {
+          "span": "test_inventory.py:1-5",
+          "matches": [],
+          "ranks": {
+            "vector": 4
+          },
+          "score": 0.015625
+        },
+        {
+          "span": "inventory.py:12-15",
+          "matches": [
+            1
+          ],
+          "ranks": {
+            "vector": 5
+          },
+          "score": 0.01538462
+        }
+      ],
+      "recall5": 1.0,
+      "rr10": 0.5,
+      "elapsed_ms": 12.959
+    },
+    {
+      "id": "inventory-dev-04",
+      "ranking": [
+        {
+          "span": "test_inventory.py:1-5",
+          "matches": [],
+          "ranks": {
+            "vector": 1
+          },
+          "score": 0.01639344
+        },
+        {
+          "span": "test_inventory.py:12-13",
+          "matches": [],
+          "ranks": {
+            "vector": 2
+          },
+          "score": 0.01612903
+        },
+        {
+          "span": "test_inventory.py:15-18",
+          "matches": [
+            0
+          ],
+          "ranks": {
+            "vector": 3
+          },
+          "score": 0.01587302
+        },
+        {
+          "span": "test_inventory.py:6-6",
+          "matches": [],
+          "ranks": {
+            "vector": 4
+          },
+          "score": 0.015625
+        },
+        {
+          "span": "test_inventory.py:7-10",
+          "matches": [],
+          "ranks": {
+            "vector": 5
+          },
+          "score": 0.01538462
+        },
+        {
+          "span": "inventory.py:1-5",
+          "matches": [],
+          "ranks": {
+            "vector": 6
+          },
+          "score": 0.01515152
+        },
+        {
+          "span": "inventory.py:12-15",
+          "matches": [
+            1
+          ],
+          "ranks": {
+            "vector": 7
+          },
+          "score": 0.01492537
+        }
+      ],
+      "recall5": 0.5,
+      "rr10": 0.3333333333333333,
+      "elapsed_ms": 13.493
+    },
+    {
+      "id": "inventory-dev-05",
+      "ranking": [
+        {
+          "span": "inventory.py:6-9",
+          "matches": [],
+          "ranks": {
+            "vector": 1
+          },
+          "score": 0.01639344
+        },
+        {
+          "span": "test_inventory.py:6-6",
+          "matches": [],
+          "ranks": {
+            "vector": 2
+          },
+          "score": 0.01612903
+        },
+        {
+          "span": "test_inventory.py:15-18",
+          "matches": [],
+          "ranks": {
+            "vector": 3
+          },
+          "score": 0.01587302
+        },
+        {
+          "span": "inventory.py:12-15",
+          "matches": [],
+          "ranks": {
+            "vector": 4
+          },
+          "score": 0.015625
+        },
+        {
+          "span": "test_inventory.py:7-10",
+          "matches": [],
+          "ranks": {
+            "vector": 5
+          },
+          "score": 0.01538462
+        },
+        {
+          "span": "inventory.py:1-5",
+          "matches": [],
+          "ranks": {
+            "vector": 6
+          },
+          "score": 0.01515152
+        },
+        {
+          "span": "test_inventory.py:12-13",
+          "matches": [],
+          "ranks": {
+            "vector": 7
+          },
+          "score": 0.01492537
+        }
+      ],
+      "recall5": null,
+      "rr10": null,
+      "elapsed_ms": 12.425
+    },
+    {
+      "id": "inventory-dev-06",
+      "ranking": [
+        {
+          "span": "test_inventory.py:6-6",
+          "matches": [],
+          "ranks": {
+            "vector": 1
+          },
+          "score": 0.01639344
+        },
+        {
+          "span": "inventory.py:12-15",
+          "matches": [],
+          "ranks": {
+            "vector": 2
+          },
+          "score": 0.01612903
+        },
+        {
+          "span": "inventory.py:1-5",
+          "matches": [
+            0
+          ],
+          "ranks": {
+            "vector": 3
+          },
+          "score": 0.01587302
+        },
+        {
+          "span": "test_inventory.py:7-10",
+          "matches": [],
+          "ranks": {
+            "vector": 4
+          },
+          "score": 0.015625
+        }
+      ],
+      "recall5": 1.0,
+      "rr10": 0.3333333333333333,
+      "elapsed_ms": 13.262
+    },
+    {
+      "id": "inventory-dev-07",
+      "ranking": [
+        {
+          "span": "test_inventory.py:12-13",
+          "matches": [],
+          "ranks": {
+            "vector": 1
+          },
+          "score": 0.01639344
+        },
+        {
+          "span": "test_inventory.py:6-6",
+          "matches": [],
+          "ranks": {
+            "vector": 2
+          },
+          "score": 0.01612903
+        },
+        {
+          "span": "test_inventory.py:15-18",
+          "matches": [],
+          "ranks": {
+            "vector": 3
+          },
+          "score": 0.01587302
+        },
+        {
+          "span": "test_inventory.py:7-10",
+          "matches": [],
+          "ranks": {
+            "vector": 4
+          },
+          "score": 0.015625
+        }
+      ],
+      "recall5": 0.0,
+      "rr10": 0,
+      "elapsed_ms": 12.647
+    },
+    {
+      "id": "inventory-dev-08",
+      "ranking": [
+        {
+          "span": "test_inventory.py:7-10",
+          "matches": [
+            0
+          ],
+          "ranks": {
+            "vector": 1
+          },
+          "score": 0.01639344
+        },
+        {
+          "span": "inventory.py:1-5",
+          "matches": [],
+          "ranks": {
+            "vector": 2
+          },
+          "score": 0.01612903
+        },
+        {
+          "span": "test_inventory.py:12-13",
+          "matches": [],
+          "ranks": {
+            "vector": 3
+          },
+          "score": 0.01587302
+        },
+        {
+          "span": "test_inventory.py:15-18",
+          "matches": [],
+          "ranks": {
+            "vector": 4
+          },
+          "score": 0.015625
+        }
+      ],
+      "recall5": 0.5,
+      "rr10": 1.0,
+      "elapsed_ms": 13.581
+    },
+    {
+      "id": "inventory-dev-09",
+      "ranking": [
+        {
+          "span": "inventory.py:1-5",
+          "matches": [],
+          "ranks": {
+            "vector": 1
+          },
+          "score": 0.01639344
+        },
+        {
+          "span": "test_inventory.py:6-6",
+          "matches": [],
+          "ranks": {
+            "vector": 2
+          },
+          "score": 0.01612903
+        }
+      ],
+      "recall5": 0.0,
+      "rr10": 0,
+      "elapsed_ms": 12.635
+    },
+    {
+      "id": "inventory-dev-10",
+      "ranking": [
+        {
+          "span": "inventory.py:1-5",
+          "matches": [],
+          "ranks": {
+            "vector": 1
+          },
+          "score": 0.01639344
+        },
+        {
+          "span": "inventory.py:6-9",
+          "matches": [],
+          "ranks": {
+            "vector": 2
+          },
+          "score": 0.01612903
+        },
+        {
+          "span": "test_inventory.py:6-6",
+          "matches": [],
+          "ranks": {
+            "vector": 3
+          },
+          "score": 0.01587302
+        },
+        {
+          "span": "test_inventory.py:15-18",
+          "matches": [],
+          "ranks": {
+            "vector": 4
+          },
+          "score": 0.015625
+        },
+        {
+          "span": "test_inventory.py:7-10",
+          "matches": [],
+          "ranks": {
+            "vector": 5
+          },
+          "score": 0.01538462
+        }
+      ],
+      "recall5": null,
+      "rr10": null,
+      "elapsed_ms": 12.78
+    },
+    {
+      "id": "inventory-dev-11",
+      "ranking": [
+        {
+          "span": "inventory.py:6-9",
+          "matches": [
+            0
+          ],
+          "ranks": {
+            "bm25": 2,
+            "symbol": 1,
+            "vector": 5
+          },
+          "score": 0.04790709
+        },
+        {
+          "span": "inventory.py:12-15",
+          "matches": [],
+          "ranks": {
+            "bm25": 1,
+            "vector": 2
+          },
+          "score": 0.03252247
+        },
+        {
+          "span": "test_inventory.py:15-18",
+          "matches": [],
+          "ranks": {
+            "bm25": 3,
+            "vector": 3
+          },
+          "score": 0.03174603
+        },
+        {
+          "span": "inventory.py:1-5",
+          "matches": [
+            0
+          ],
+          "ranks": {
+            "bm25": 7,
+            "vector": 1
+          },
+          "score": 0.03131882
+        },
+        {
+          "span": "test_inventory.py:7-10",
+          "matches": [],
+          "ranks": {
+            "bm25": 4,
+            "vector": 4
+          },
+          "score": 0.03125
+        },
+        {
+          "span": "test_inventory.py:12-13",
+          "matches": [],
+          "ranks": {
+            "bm25": 5,
+            "vector": 6
+          },
+          "score": 0.03053613
+        },
+        {
+          "span": "test_inventory.py:1-5",
+          "matches": [],
+          "ranks": {
+            "bm25": 6,
+            "vector": 7
+          },
+          "score": 0.03007689
+        }
+      ],
+      "recall5": 1.0,
+      "rr10": 1.0,
+      "elapsed_ms": 12.95
+    },
+    {
+      "id": "inventory-dev-12",
+      "ranking": [
+        {
+          "span": "inventory.py:12-15",
+          "matches": [
+            0
+          ],
+          "ranks": {
+            "bm25": 3,
+            "symbol": 1,
+            "vector": 2
+          },
+          "score": 0.04839549
+        },
+        {
+          "span": "test_inventory.py:15-18",
+          "matches": [],
+          "ranks": {
+            "bm25": 1,
+            "symbol": 3,
+            "vector": 3
+          },
+          "score": 0.04813947
+        },
+        {
+          "span": "test_inventory.py:7-10",
+          "matches": [],
+          "ranks": {
+            "bm25": 2,
+            "symbol": 2,
+            "vector": 6
+          },
+          "score": 0.04740958
+        },
+        {
+          "span": "test_inventory.py:12-13",
+          "matches": [],
+          "ranks": {
+            "bm25": 4,
+            "vector": 1
+          },
+          "score": 0.03201844
+        },
+        {
+          "span": "test_inventory.py:1-5",
+          "matches": [],
+          "ranks": {
+            "bm25": 5,
+            "vector": 5
+          },
+          "score": 0.03076923
+        },
+        {
+          "span": "test_inventory.py:6-6",
+          "matches": [],
+          "ranks": {
+            "vector": 4
+          },
+          "score": 0.015625
+        }
+      ],
+      "recall5": 1.0,
+      "rr10": 1.0,
+      "elapsed_ms": 14.769
+    },
+    {
+      "id": "inventory-dev-13",
+      "ranking": [
+        {
+          "span": "inventory.py:6-9",
+          "matches": [
+            1
+          ],
+          "ranks": {
+            "vector": 1
+          },
+          "score": 0.01639344
+        },
+        {
+          "span": "test_inventory.py:6-6",
+          "matches": [],
+          "ranks": {
+            "vector": 2
+          },
+          "score": 0.01612903
+        },
+        {
+          "span": "inventory.py:12-15",
+          "matches": [],
+          "ranks": {
+            "vector": 3
+          },
+          "score": 0.01587302
+        },
+        {
+          "span": "test_inventory.py:12-13",
+          "matches": [],
+          "ranks": {
+            "vector": 4
+          },
+          "score": 0.015625
+        },
+        {
+          "span": "test_inventory.py:7-10",
+          "matches": [
+            0
+          ],
+          "ranks": {
+            "vector": 5
+          },
+          "score": 0.01538462
+        }
+      ],
+      "recall5": 1.0,
+      "rr10": 1.0,
+      "elapsed_ms": 13.976
+    },
+    {
+      "id": "inventory-dev-14",
+      "ranking": [
+        {
+          "span": "test_inventory.py:1-5",
+          "matches": [],
+          "ranks": {
+            "vector": 1
+          },
+          "score": 0.01639344
+        },
+        {
+          "span": "test_inventory.py:12-13",
+          "matches": [],
+          "ranks": {
+            "vector": 2
+          },
+          "score": 0.01612903
+        },
+        {
+          "span": "test_inventory.py:15-18",
+          "matches": [],
+          "ranks": {
+            "vector": 3
+          },
+          "score": 0.01587302
+        },
+        {
+          "span": "test_inventory.py:7-10",
+          "matches": [
+            0
+          ],
+          "ranks": {
+            "vector": 4
+          },
+          "score": 0.015625
+        },
+        {
+          "span": "inventory.py:12-15",
+          "matches": [],
+          "ranks": {
+            "vector": 5
+          },
+          "score": 0.01538462
+        },
+        {
+          "span": "inventory.py:1-5",
+          "matches": [],
+          "ranks": {
+            "vector": 6
+          },
+          "score": 0.01515152
+        }
+      ],
+      "recall5": 1.0,
+      "rr10": 0.25,
+      "elapsed_ms": 16.132
+    },
+    {
+      "id": "inventory-dev-15",
+      "ranking": [
+        {
+          "span": "test_inventory.py:1-5",
+          "matches": [],
+          "ranks": {
+            "vector": 1
+          },
+          "score": 0.01639344
+        },
+        {
+          "span": "test_inventory.py:6-6",
+          "matches": [],
+          "ranks": {
+            "vector": 2
+          },
+          "score": 0.01612903
+        },
+        {
+          "span": "inventory.py:1-5",
+          "matches": [],
+          "ranks": {
+            "vector": 3
+          },
+          "score": 0.01587302
+        },
+        {
+          "span": "inventory.py:12-15",
+          "matches": [],
+          "ranks": {
+            "vector": 4
+          },
+          "score": 0.015625
+        },
+        {
+          "span": "test_inventory.py:15-18",
+          "matches": [],
+          "ranks": {
+            "vector": 5
+          },
+          "score": 0.01538462
+        },
+        {
+          "span": "test_inventory.py:7-10",
+          "matches": [],
+          "ranks": {
+            "vector": 6
+          },
+          "score": 0.01515152
+        }
+      ],
+      "recall5": null,
+      "rr10": null,
+      "elapsed_ms": 14.895
+    },
+    {
+      "id": "shipping-dev-01",
+      "ranking": [
+        {
+          "span": "rules.py:6-10",
+          "matches": [
+            0
+          ],
+          "ranks": {
+            "bm25": 3,
+            "symbol": 1,
+            "vector": 5
+          },
+          "score": 0.04765107
+        },
+        {
+          "span": "rates.py:4-7",
+          "matches": [],
+          "ranks": {
+            "bm25": 1,
+            "vector": 1
+          },
+          "score": 0.03278689
+        },
+        {
+          "span": "README.md:5-7",
+          "matches": [],
+          "ranks": {
+            "bm25": 2,
+            "vector": 4
+          },
+          "score": 0.03175403
+        },
+        {
+          "span": "rules.py:11-15",
+          "matches": [],
+          "ranks": {
+            "bm25": 5,
+            "symbol": 2
+          },
+          "score": 0.03151365
+        },
+        {
+          "span": "rates.py:1-3",
+          "matches": [],
+          "ranks": {
+            "bm25": 4,
+            "vector": 3
+          },
+          "score": 0.03149802
+        },
+        {
+          "span": "rules.py:1-5",
+          "matches": [],
+          "ranks": {
+            "vector": 2
+          },
+          "score": 0.01612903
+        },
+        {
+          "span": "README.md:1-4",
+          "matches": [],
+          "ranks": {
+            "vector": 6
+          },
+          "score": 0.01515152
+        }
+      ],
+      "recall5": 1.0,
+      "rr10": 1.0,
+      "elapsed_ms": 14.881
+    },
+    {
+      "id": "shipping-dev-02",
+      "ranking": [
+        {
+          "span": "rules.py:11-15",
+          "matches": [
+            0
+          ],
+          "ranks": {
+            "bm25": 2,
+            "symbol": 1,
+            "vector": 7
+          },
+          "score": 0.04744785
+        },
+        {
+          "span": "rules.py:6-10",
+          "matches": [],
+          "ranks": {
+            "bm25": 4,
+            "symbol": 2,
+            "vector": 4
+          },
+          "score": 0.04737903
+        },
+        {
+          "span": "rates.py:4-7",
+          "matches": [],
+          "ranks": {
+            "bm25": 1,
+            "vector": 1
+          },
+          "score": 0.03278689
+        },
+        {
+          "span": "README.md:5-7",
+          "matches": [],
+          "ranks": {
+            "bm25": 3,
+            "vector": 2
+          },
+          "score": 0.03200205
+        },
+        {
+          "span": "rates.py:1-3",
+          "matches": [],
+          "ranks": {
+            "bm25": 5,
+            "vector": 3
+          },
+          "score": 0.03125763
+        },
+        {
+          "span": "rules.py:1-5",
+          "matches": [],
+          "ranks": {
+            "vector": 5
+          },
+          "score": 0.01538462
+        },
+        {
+          "span": "README.md:1-4",
+          "matches": [],
+          "ranks": {
+            "vector": 6
+          },
+          "score": 0.01515152
+        }
+      ],
+      "recall5": 1.0,
+      "rr10": 1.0,
+      "elapsed_ms": 12.623
+    },
+    {
+      "id": "shipping-dev-03",
+      "ranking": [
+        {
+          "span": "rates.py:4-7",
+          "matches": [
+            0
+          ],
+          "ranks": {
+            "bm25": 1,
+            "symbol": 2,
+            "vector": 1
+          },
+          "score": 0.04891592
+        },
+        {
+          "span": "rules.py:11-15",
+          "matches": [
+            1
+          ],
+          "ranks": {
+            "bm25": 2,
+            "symbol": 1,
+            "vector": 3
+          },
+          "score": 0.04839549
+        },
+        {
+          "span": "rules.py:6-10",
+          "matches": [],
+          "ranks": {
+            "bm25": 3,
+            "symbol": 3,
+            "vector": 4
+          },
+          "score": 0.04737103
+        },
+        {
+          "span": "rates.py:1-3",
+          "matches": [],
+          "ranks": {
+            "bm25": 4,
+            "vector": 2
+          },
+          "score": 0.03175403
+        },
+        {
+          "span": "README.md:5-7",
+          "matches": [],
+          "ranks": {
+            "vector": 5
+          },
+          "score": 0.01538462
+        }
+      ],
+      "recall5": 1.0,
+      "rr10": 1.0,
+      "elapsed_ms": 14.133
+    },
+    {
+      "id": "shipping-dev-04",
+      "ranking": [
+        {
+          "span": "README.md:1-4",
+          "matches": [
+            0
+          ],
+          "ranks": {
+            "bm25": 1,
+            "symbol": 1,
+            "vector": 1
+          },
+          "score": 0.04918033
+        },
+        {
+          "span": "rules.py:1-5",
+          "matches": [],
+          "ranks": {
+            "bm25": 2,
+            "vector": 2
+          },
+          "score": 0.03225806
+        },
+        {
+          "span": "rates.py:4-7",
+          "matches": [],
+          "ranks": {
+            "bm25": 3,
+            "vector": 4
+          },
+          "score": 0.03149802
+        },
+        {
+          "span": "rules.py:6-10",
+          "matches": [],
+          "ranks": {
+            "vector": 3
+          },
+          "score": 0.01587302
+        },
+        {
+          "span": "rules.py:11-15",
+          "matches": [],
+          "ranks": {
+            "vector": 5
+          },
+          "score": 0.01538462
+        }
+      ],
+      "recall5": 1.0,
+      "rr10": 1.0,
+      "elapsed_ms": 14.006
+    },
+    {
+      "id": "shipping-dev-05",
+      "ranking": [
+        {
+          "span": "legacy.py:1-1",
+          "matches": [
+            0
+          ],
+          "ranks": {
+            "bm25": 1,
+            "vector": 1
+          },
+          "score": 0.03278689
+        },
+        {
+          "span": "rates.py:1-3",
+          "matches": [],
+          "ranks": {
+            "vector": 2
+          },
+          "score": 0.01612903
+        },
+        {
+          "span": "rules.py:1-5",
+          "matches": [],
+          "ranks": {
+            "vector": 3
+          },
+          "score": 0.01587302
+        },
+        {
+          "span": "README.md:1-4",
+          "matches": [],
+          "ranks": {
+            "vector": 4
+          },
+          "score": 0.015625
+        },
+        {
+          "span": "rates.py:4-7",
+          "matches": [],
+          "ranks": {
+            "vector": 5
+          },
+          "score": 0.01538462
+        },
+        {
+          "span": "rules.py:11-15",
+          "matches": [],
+          "ranks": {
+            "vector": 6
+          },
+          "score": 0.01515152
+        }
+      ],
+      "recall5": 1.0,
+      "rr10": 1.0,
+      "elapsed_ms": 13.184
+    },
+    {
+      "id": "shipping-dev-06",
+      "ranking": [
+        {
+          "span": "rates.py:4-7",
+          "matches": [
+            0
+          ],
+          "ranks": {
+            "bm25": 1,
+            "symbol": 1,
+            "vector": 2
+          },
+          "score": 0.04891592
+        },
+        {
+          "span": "README.md:5-7",
+          "matches": [],
+          "ranks": {
+            "bm25": 2,
+            "vector": 1
+          },
+          "score": 0.03252247
+        },
+        {
+          "span": "rules.py:11-15",
+          "matches": [],
+          "ranks": {
+            "vector": 3
+          },
+          "score": 0.01587302
+        }
+      ],
+      "recall5": 1.0,
+      "rr10": 1.0,
+      "elapsed_ms": 13.941
+    },
+    {
+      "id": "shipping-dev-07",
+      "ranking": [
+        {
+          "span": "README.md:5-7",
+          "matches": [
+            0
+          ],
+          "ranks": {
+            "bm25": 1,
+            "symbol": 1,
+            "vector": 1
+          },
+          "score": 0.04918033
+        },
+        {
+          "span": "README.md:1-4",
+          "matches": [],
+          "ranks": {
+            "bm25": 3,
+            "symbol": 2,
+            "vector": 2
+          },
+          "score": 0.04813108
+        },
+        {
+          "span": "rates.py:4-7",
+          "matches": [
+            1
+          ],
+          "ranks": {
+            "bm25": 2,
+            "vector": 3
+          },
+          "score": 0.03200205
+        },
+        {
+          "span": "rules.py:1-5",
+          "matches": [],
+          "ranks": {
+            "bm25": 4,
+            "vector": 5
+          },
+          "score": 0.03100962
+        },
+        {
+          "span": "rules.py:11-15",
+          "matches": [
+            2
+          ],
+          "ranks": {
+            "vector": 4
+          },
+          "score": 0.015625
+        }
+      ],
+      "recall5": 1.0,
+      "rr10": 1.0,
+      "elapsed_ms": 12.399
+    },
+    {
+      "id": "shipping-dev-08",
+      "ranking": [
+        {
+          "span": "README.md:5-7",
+          "matches": [
+            1
+          ],
+          "ranks": {
+            "bm25": 1,
+            "vector": 1
+          },
+          "score": 0.03278689
+        },
+        {
+          "span": "rates.py:4-7",
+          "matches": [
+            0
+          ],
+          "ranks": {
+            "bm25": 2,
+            "vector": 3
+          },
+          "score": 0.03200205
+        },
+        {
+          "span": "rates.py:1-3",
+          "matches": [],
+          "ranks": {
+            "vector": 2
+          },
+          "score": 0.01612903
+        },
+        {
+          "span": "rules.py:11-15",
+          "matches": [],
+          "ranks": {
+            "vector": 4
+          },
+          "score": 0.015625
+        },
+        {
+          "span": "rules.py:6-10",
+          "matches": [],
+          "ranks": {
+            "vector": 5
+          },
+          "score": 0.01538462
+        },
+        {
+          "span": "rules.py:1-5",
+          "matches": [],
+          "ranks": {
+            "vector": 6
+          },
+          "score": 0.01515152
+        }
+      ],
+      "recall5": 1.0,
+      "rr10": 1.0,
+      "elapsed_ms": 15.019
+    },
+    {
+      "id": "shipping-dev-09",
+      "ranking": [
+        {
+          "span": "README.md:1-4",
+          "matches": [],
+          "ranks": {
+            "bm25": 1,
+            "symbol": 1,
+            "vector": 1
+          },
+          "score": 0.04918033
+        },
+        {
+          "span": "rules.py:1-5",
+          "matches": [],
+          "ranks": {
+            "bm25": 2,
+            "vector": 4
+          },
+          "score": 0.03175403
+        },
+        {
+          "span": "rates.py:4-7",
+          "matches": [],
+          "ranks": {
+            "bm25": 3,
+            "vector": 3
+          },
+          "score": 0.03174603
+        },
+        {
+          "span": "rules.py:11-15",
+          "matches": [],
+          "ranks": {
+            "vector": 2
+          },
+          "score": 0.01612903
+        }
+      ],
+      "recall5": null,
+      "rr10": null,
+      "elapsed_ms": 16.059
+    },
+    {
+      "id": "shipping-dev-10",
+      "ranking": [
+        {
+          "span": "parcels.py:6-10",
+          "matches": [],
+          "ranks": {
+            "bm25": 3,
+            "symbol": 1,
+            "vector": 2
+          },
+          "score": 0.04839549
+        },
+        {
+          "span": "parcels.py:11-15",
+          "matches": [],
+          "ranks": {
+            "bm25": 4,
+            "symbol": 2,
+            "vector": 4
+          },
+          "score": 0.04737903
+        },
+        {
+          "span": "rates.py:4-7",
+          "matches": [],
+          "ranks": {
+            "bm25": 2,
+            "vector": 1
+          },
+          "score": 0.03252247
+        },
+        {
+          "span": "rates.py:1-3",
+          "matches": [
+            0
+          ],
+          "ranks": {
+            "bm25": 1,
+            "vector": 3
+          },
+          "score": 0.03226646
+        },
+        {
+          "span": "parcels.py:1-5",
+          "matches": [],
+          "ranks": {
+            "bm25": 5,
+            "vector": 5
+          },
+          "score": 0.03076923
+        },
+        {
+          "span": "labels.py:1-3",
+          "matches": [],
+          "ranks": {
+            "bm25": 6,
+            "vector": 8
+          },
+          "score": 0.0298574
+        },
+        {
+          "span": "README.md:1-4",
+          "matches": [],
+          "ranks": {
+            "vector": 6
+          },
+          "score": 0.01515152
+        },
+        {
+          "span": "README.md:5-7",
+          "matches": [],
+          "ranks": {
+            "vector": 7
+          },
+          "score": 0.01492537
+        }
+      ],
+      "recall5": 1.0,
+      "rr10": 0.25,
+      "elapsed_ms": 13.343
+    },
+    {
+      "id": "shipping-dev-11",
+      "ranking": [
+        {
+          "span": "rates.py:4-7",
+          "matches": [
+            0
+          ],
+          "ranks": {
+            "bm25": 1,
+            "symbol": 1,
+            "vector": 1
+          },
+          "score": 0.04918033
+        },
+        {
+          "span": "README.md:5-7",
+          "matches": [],
+          "ranks": {
+            "vector": 2
+          },
+          "score": 0.01612903
+        },
+        {
+          "span": "labels.py:1-3",
+          "matches": [],
+          "ranks": {
+            "vector": 3
+          },
+          "score": 0.01587302
+        },
+        {
+          "span": "parcels.py:11-15",
+          "matches": [],
+          "ranks": {
+            "vector": 4
+          },
+          "score": 0.015625
+        }
+      ],
+      "recall5": 1.0,
+      "rr10": 1.0,
+      "elapsed_ms": 14.346
+    },
+    {
+      "id": "shipping-dev-12",
+      "ranking": [
+        {
+          "span": "labels.py:1-3",
+          "matches": [
+            0
+          ],
+          "ranks": {
+            "bm25": 1,
+            "symbol": 1,
+            "vector": 1
+          },
+          "score": 0.04918033
+        },
+        {
+          "span": "README.md:5-7",
+          "matches": [],
+          "ranks": {
+            "vector": 2
+          },
+          "score": 0.01612903
+        },
+        {
+          "span": "rates.py:4-7",
+          "matches": [],
+          "ranks": {
+            "vector": 3
+          },
+          "score": 0.01587302
+        },
+        {
+          "span": "parcels.py:6-10",
+          "matches": [],
+          "ranks": {
+            "vector": 4
+          },
+          "score": 0.015625
+        },
+        {
+          "span": "parcels.py:11-15",
+          "matches": [],
+          "ranks": {
+            "vector": 5
+          },
+          "score": 0.01538462
+        },
+        {
+          "span": "parcels.py:1-5",
+          "matches": [],
+          "ranks": {
+            "vector": 6
+          },
+          "score": 0.01515152
+        }
+      ],
+      "recall5": 1.0,
+      "rr10": 1.0,
+      "elapsed_ms": 12.999
+    },
+    {
+      "id": "shipping-dev-13",
+      "ranking": [
+        {
+          "span": "README.md:1-4",
+          "matches": [],
+          "ranks": {
+            "bm25": 2,
+            "symbol": 1,
+            "vector": 4
+          },
+          "score": 0.04814747
+        },
+        {
+          "span": "README.md:5-7",
+          "matches": [
+            0
+          ],
+          "ranks": {
+            "bm25": 1,
+            "vector": 1
+          },
+          "score": 0.03278689
+        },
+        {
+          "span": "labels.py:1-3",
+          "matches": [],
+          "ranks": {
+            "bm25": 3,
+            "vector": 2
+          },
+          "score": 0.03200205
+        },
+        {
+          "span": "rates.py:4-7",
+          "matches": [
+            1
+          ],
+          "ranks": {
+            "bm25": 4,
+            "vector": 5
+          },
+          "score": 0.03100962
+        },
+        {
+          "span": "parcels.py:1-5",
+          "matches": [],
+          "ranks": {
+            "bm25": 5,
+            "vector": 6
+          },
+          "score": 0.03053613
+        },
+        {
+          "span": "parcels.py:11-15",
+          "matches": [
+            2
+          ],
+          "ranks": {
+            "vector": 3
+          },
+          "score": 0.01587302
+        }
+      ],
+      "recall5": 0.6666666666666666,
+      "rr10": 0.5,
+      "elapsed_ms": 12.893
+    },
+    {
+      "id": "shipping-dev-14",
+      "ranking": [
+        {
+          "span": "labels.py:1-3",
+          "matches": [
+            2
+          ],
+          "ranks": {
+            "bm25": 1,
+            "symbol": 1,
+            "vector": 2
+          },
+          "score": 0.04891592
+        },
+        {
+          "span": "README.md:5-7",
+          "matches": [],
+          "ranks": {
+            "bm25": 2,
+            "vector": 1
+          },
+          "score": 0.03252247
+        },
+        {
+          "span": "parcels.py:11-15",
+          "matches": [
+            0
+          ],
+          "ranks": {
+            "bm25": 4,
+            "vector": 3
+          },
+          "score": 0.03149802
+        },
+        {
+          "span": "README.md:1-4",
+          "matches": [],
+          "ranks": {
+            "bm25": 3,
+            "vector": 5
+          },
+          "score": 0.03125763
+        },
+        {
+          "span": "rates.py:4-7",
+          "matches": [
+            1
+          ],
+          "ranks": {
+            "bm25": 5,
+            "vector": 4
+          },
+          "score": 0.03100962
+        }
+      ],
+      "recall5": 1.0,
+      "rr10": 1.0,
+      "elapsed_ms": 14.696
+    },
+    {
+      "id": "shipping-dev-15",
+      "ranking": [
+        {
+          "span": "README.md:5-7",
+          "matches": [],
+          "ranks": {
+            "bm25": 1,
+            "vector": 3
+          },
+          "score": 0.03226646
+        },
+        {
+          "span": "rates.py:4-7",
+          "matches": [],
+          "ranks": {
+            "bm25": 2,
+            "vector": 2
+          },
+          "score": 0.03225806
+        },
+        {
+          "span": "README.md:1-4",
+          "matches": [],
+          "ranks": {
+            "bm25": 3,
+            "vector": 7
+          },
+          "score": 0.03079839
+        },
+        {
+          "span": "labels.py:1-3",
+          "matches": [],
+          "ranks": {
+            "vector": 1
+          },
+          "score": 0.01639344
+        },
+        {
+          "span": "rates.py:1-3",
+          "matches": [],
+          "ranks": {
+            "vector": 4
+          },
+          "score": 0.015625
+        },
+        {
+          "span": "parcels.py:11-15",
+          "matches": [],
+          "ranks": {
+            "vector": 5
+          },
+          "score": 0.01538462
+        },
+        {
+          "span": "parcels.py:1-5",
+          "matches": [],
+          "ranks": {
+            "vector": 6
+          },
+          "score": 0.01515152
+        }
+      ],
+      "recall5": null,
+      "rr10": null,
+      "elapsed_ms": 12.993
+    }
+  ]
+}

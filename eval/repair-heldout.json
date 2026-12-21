@@ -34,5 +34,23 @@
     "defect_family": "half-open-interval-overlap",
     "target": "test_calendar.py::test_back_to_back",
     "acceptance": "半开区间仅端点相接时允许预约，分离、包含和真实重叠均正确判定。"
+  },
+  {
+    "id": "decimal-tax-tie",
+    "split": "heldout",
+    "status": "registered",
+    "repository": "invoice-total",
+    "defect_family": "decimal-rounding-policy",
+    "target": "test_invoice.py::test_half_cent",
+    "acceptance": "按单行十进制四舍五入到分，校验半分边界和负数冲销。"
+  },
+  {
+    "id": "cache-read-recency",
+    "split": "heldout",
+    "status": "registered",
+    "repository": "bounded-cache",
+    "defect_family": "lru-access-order",
+    "target": "test_cache.py::test_read_refreshes_age",
+    "acceptance": "命中读取刷新淘汰顺序，未命中不改变顺序，容量上限保持不变。"
   }
 ]

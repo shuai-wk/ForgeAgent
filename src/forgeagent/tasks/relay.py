@@ -58,6 +58,51 @@ async def pump(db: AsyncEngine, redis: Redis) -> bool:
     return True
 
 
+async def dispatch_index(db: AsyncEngine) -> bool:
+    from forgeagent.db.indexes import batches, builds
+
+    async with db.begin() as c:
+        row = (
+            (
+                await c.execute(
+                    sa.select(batches)
+                    .join(builds)
+                    .where(
+                        builds.c.state == "BUILDING",
+                        batches.c.state.in_(("QUEUED", "RUNNING")),
+                        batches.c.due <= clock(),
+                        sa.or_(batches.c.sent.is_(None), batches.c.sent <= clock() - seconds(30)),
+                    )
+                    .order_by(batches.c.due)
+                    .limit(1)
+                    .with_for_update(of=batches, skip_locked=True)
+                )
+            )
+            .mappings()
+            .first()
+        )
+        if not row:
+            return False
+        target = batches.update().where(
+            batches.c.id == row["id"], batches.c.attempt == row["attempt"]
+        )
+        await c.execute(target.values(sent=clock()))
+    try:
+        await asyncio.to_thread(
+            publish,
+            uuid4(),
+            row["id"],
+            row["attempt"] + 1,
+            "index" if row["number"] == 0 else "embed",
+        )
+    except Exception:
+        async with db.begin() as c:
+            await c.execute(
+                target.values(sent=None, due=clock() + seconds(3), error="DELIVERY_FAILED")
+            )
+    return True
+
+
 async def run(mode: str) -> None:
     engine = create_async_engine(
         test_database_url(), hide_parameters=True, pool_size=2, max_overflow=0, pool_timeout=3
@@ -71,8 +116,10 @@ async def run(mode: str) -> None:
                 if mode == "scan":
                     await TaskService(engine).scan()
                     await asyncio.sleep(5)
-                elif not await pump(engine, redis):
-                    await asyncio.sleep(0.25)
+                else:
+                    dispatched = await dispatch_index(engine)
+                    if not await pump(engine, redis) and not dispatched:
+                        await asyncio.sleep(0.25)
             except (SQLAlchemyError, OSError):
                 await asyncio.sleep(2)
     finally:

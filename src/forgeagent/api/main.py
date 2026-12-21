@@ -20,7 +20,7 @@ from starlette.exceptions import HTTPException
 from forgeagent.db.config import test_database_url
 from forgeagent.runner.workspace import SPEC
 
-from . import auth, projects, tasks
+from . import auth, indexes, projects, tasks
 from .common import Cache, Problem, Resources
 
 
@@ -56,6 +56,7 @@ app = FastAPI(title="ForgeAgent", lifespan=lifespan)
 app.include_router(auth.router)
 app.include_router(projects.router)
 app.include_router(tasks.router)
+app.include_router(indexes.router)
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
 
 
