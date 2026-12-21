@@ -1,10 +1,17 @@
-# 阶段 2 架构与边界
+# 阶段 3 架构与边界
 
-FastAPI 提供[账户、项目、成员 API](api-design.md)和本机工作台。Jinja2 输出页面，使用原生 Fetch 和 CSS 更新局部内容。当前未引入 HTMX 和 Tailwind。身份和权限由 PostgreSQL 决定，Redis 用于令牌桶和授权后的符号缓存。项目管理与修复执行尚未连接。单题入口是本地 CLI。模型适配器无数据库访问权。回放用进程内计数，真实试跑用 PostgreSQL 预留与结算。Runner 子进程独占任务容器的控制路径，不继承模型和测试库凭据。进程间使用双向匿名管道，适用于一个受信本地调用方。尚未实现操作系统账号级权限分离。
+FastAPI 提供[账户、项目、成员 API](api-design.md)和本机工作台。Jinja2 输出页面，使用原生 Fetch 和 CSS 更新局部内容。当前未引入 HTMX 和 Tailwind。身份和权限由 PostgreSQL 决定，Redis 用于令牌桶和授权后的符号缓存。项目页异步提交库存修复，任务服务与 PostgreSQL 决定执行权，RabbitMQ 负责唤醒，Celery 执行离线图。模型适配器无数据库访问权。独立 CLI 回放用进程内计数，任务回放和授权试跑使用 PostgreSQL 预留与结算。Runner 子进程独占任务容器的控制路径，不继承模型和测试库凭据。进程间使用双向匿名管道，适用于一个受信本地调用方。尚未实现操作系统账号级权限分离。
 
 ```mermaid
 flowchart LR
-  Service[CLI 与 LangGraph] --> Gateway
+  UI[项目工作台] --> API[FastAPI / TaskService]
+  API --> PG
+  PG --> Relay --> RabbitMQ --> Worker[Celery Worker]
+  Worker --> PG
+  Worker --> Service[LangGraph]
+  Scan[扫描器] --> PG
+  Relay --> Redis --> API
+  Service --> Gateway
   Gateway --> Replay[固定 JSON]
   Gateway -->|显式授权| Provider[兼容聊天接口]
   Gateway --> Ledger[账本协议]
@@ -18,6 +25,6 @@ flowchart LR
 
 **范围**　开放式问题可分析和定位。自动修复只接受已登记的缺陷，或用户确认匹配的固定测试配置。缺少固定提交、可复现目标、预期失败类别和独立判据时，只能给建议。正常对照全部通过时应报告未复现。后续会话转任务仅复制确认需求、版本、引用及主动选择的材料，不复制私有历史或内部摘要。
 
-**后续接入**　任务服务负责授权、状态、事件与 Outbox。Worker 只能通过服务提交有租约保护的结果。Runner 独立验证签发记录，模型只提供结构化建议。Redis 只加速，数据库决定事实。生产拓扑与交付顺序见基线 §2、§12。
+**执行边界**　任务服务负责授权、状态、事件与 Outbox。Worker 只能通过服务提交有租约保护的结果。Runner 独立验证签发记录，模型只提供结构化建议。Redis 只加速，数据库决定事实。生产拓扑与交付顺序见基线 §2、§12。
 
 [决策记录](adr/0001-phase0.md) · [数据库](database-design.md) · [状态机](task-state-machine.md) · [隔离边界](sandbox-security.md)

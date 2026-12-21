@@ -1,6 +1,6 @@
 # ForgeAgent
 
-按 [V2.1 开发基线](docs/forgeagent-v2.1-plan.md) 实施。当前交付 **阶段 2 · 身份与项目**。可从页面登录、创建项目、管理角色、归档与申请删除。详见 [API 契约](docs/api-design.md)。阶段 1 的单题自动修复仍由本机 CLI 独立运行，项目页面暂不提交修复任务。
+按 [V2.1 开发基线](docs/forgeagent-v2.1-plan.md) 实施。当前交付 **阶段 3 · 可靠任务平台**。在项目页异步提交固定库存题，查看实时进度、取消任务或读取复测报告与补丁。PostgreSQL 管理执行权，RabbitMQ 和 Celery 分发任务，Redis 唤醒 SSE。演示仅用离线回放。详见 [API 契约](docs/api-design.md) 和 [故障恢复](docs/task-state-machine.md)。
 
 [验收证据](docs/progress.md) · [真实单题报告](docs/evidence/phase1/live.json) · [补丁](docs/evidence/phase1/repair.patch) · [架构与边界](docs/architecture.md) · [开发规范](AGENTS.md)
 
@@ -30,33 +30,42 @@ uv run --frozen pytest -q tests/unit
 
 FastAPI 的 `GET /healthz` 由 HTTPX ASGI 测试覆盖，只表示进程存活。默认 pytest 只收集单测，避免在宿主导入受控仓库。CI 使用临时 PostgreSQL 服务做迁移和集成检查，不运行下方需要直接控制 Docker 的样本脚本。
 
-### 2. 验证迁移、账本、身份与项目
+### 2. 验证迁移、账本、身份和任务
 
 ```sh
 uv run --frozen python scripts/check_database.py
 ```
 
-脚本创建一次性 PostgreSQL、Redis 和随机口令，默认使用回环端口 55432、56379。若占用，调整 FORGEAGENT_TEST_PORT、FORGEAGENT_REDIS_PORT。执行 0001 → 0002、降级、再升级、结构比对和集成测试后清理。无需创建 .env。
+脚本创建一次性 PostgreSQL、Redis 和随机口令，默认使用回环端口 55432、56379。若占用，调整 FORGEAGENT_TEST_PORT、FORGEAGENT_REDIS_PORT。执行 0002 → 0003、降级、再升级、结构比对和集成测试后清理。无需创建 .env。
 
 可选页面测试使用本机 Edge 和端口 58193。PowerShell 设置 `$env:FORGEAGENT_CHECK_UI="1"`，改用 `uv run --frozen --with playwright python scripts/check_database.py`。完成后执行 `Remove-Item Env:FORGEAGENT_CHECK_UI`。
 
+完整离线演练还要先按第 3 节准备并验证 Runner 镜像。仅在受信工作树运行。RabbitMQ 使用回环端口 55672，可用 FORGEAGENT_AMQP_PORT 调整。脚本会停止和恢复本次专用 Broker、注入 Worker 退出、跑双用户复测和 30 个调度对照，再清理临时栈。两项开关同时开启时还验证从页面提交到补丁返回的流程。
+
+```powershell
+$env:FORGEAGENT_CHECK_TASKS = "1"
+$env:FORGEAGENT_CHECK_UI = "1"
+try { uv run --frozen --with playwright python scripts/check_database.py }
+finally { Remove-Item Env:FORGEAGENT_CHECK_TASKS, Env:FORGEAGENT_CHECK_UI }
+```
+
 ### 启动本地项目工作台
 
-在上述测试结束后，使用 PowerShell。仅用于本机演示，注册默认关闭。数据库使用 tmpfs，停止容器会丢失数据。
+先准备第 3 节的固定镜像。在上述测试结束后，使用 PowerShell。仅用于本机演示，注册默认关闭。数据库使用 tmpfs，停止容器会丢失数据。
 
 ```powershell
 $env:FORGEAGENT_TEST_PASSWORD = uv run --frozen python -c "import secrets; print(secrets.token_hex(24))"
 $env:FORGEAGENT_JWT_SECRET = uv run --frozen python -c "import secrets; print(secrets.token_hex(32))"
 $env:FORGEAGENT_DEMO_REGISTER = "1"
 $env:FORGEAGENT_ORIGIN = "http://localhost:8000"
-docker compose -p forgeagent-demo --profile test up -d --wait db redis
+docker compose -p forgeagent-demo --profile test up -d --wait db redis broker
 uv run --frozen alembic upgrade head
-uv run --frozen uvicorn forgeagent.api.main:app --host 127.0.0.1 --port 8000
+uv run --frozen python scripts/task_demo.py
 ```
 
-打开 [localhost:8000](http://localhost:8000)，使用支持 localhost Secure Cookie 的浏览器。注册一个账号后退出，再注册第二个账号、创建项目并按用户名添加第一个账号。另一个终端可用 `uv run --frozen forgeagent projects` 交互登录，列出项目后撤销 CLI 会话。按 Ctrl+C 停止服务，在原终端执行 `docker compose -p forgeagent-demo --profile test down`。删除申请只登记清理 ID，后续阶段执行清理。
+打开 [localhost:8000](http://localhost:8000)，使用支持 localhost Secure Cookie 的浏览器。注册登录、创建项目，点击「提交库存修复」。可以离开页面后重新选取任务。只有 Owner 可以查看其他成员的任务。另一个终端可用 `uv run --frozen forgeagent projects` 列出自己的项目。等任务结束后按 Ctrl+C 停止前台进程，在原终端执行 `docker compose -p forgeagent-demo --profile test down --volumes`。删除申请只登记清理 ID，后续阶段执行清理。
 
-### 3. 验证固定镜像与库存题
+### 3. 验证固定镜像与库存题（独立 CLI 回归）
 
 只在受信主机、已审核工作树下执行。Docker 必须有权只读挂载当前项目。基础镜像和 PostgreSQL 镜像分别固定在 [Dockerfile](deploy/fixture.Dockerfile) 与 [Compose](compose.yaml)。
 

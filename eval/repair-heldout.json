@@ -16,5 +16,23 @@
     "defect_family": "dag-cycle-detection",
     "target": "test_build.py::test_shared_prerequisite",
     "acceptance": "菱形依赖不误报环，共享依赖仅调度一次，真实环仍需报错。"
+  },
+  {
+    "id": "utf8-stream-boundary",
+    "split": "heldout",
+    "status": "registered",
+    "repository": "stream-reader",
+    "defect_family": "incremental-unicode-decoding",
+    "target": "test_stream.py::test_split_codepoint",
+    "acceptance": "合法多字节字符跨分块时完整解码，截断输入在结束时报告错误。"
+  },
+  {
+    "id": "interval-adjacency",
+    "split": "heldout",
+    "status": "registered",
+    "repository": "slot-calendar",
+    "defect_family": "half-open-interval-overlap",
+    "target": "test_calendar.py::test_back_to_back",
+    "acceptance": "半开区间仅端点相接时允许预约，分离、包含和真实重叠均正确判定。"
   }
 ]

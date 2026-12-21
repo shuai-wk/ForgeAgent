@@ -88,7 +88,7 @@ class Session:
         grant = RunRequest(
             project_id=self.info.project_id,
             task_id=self.info.task_id,
-            attempt_no=1,
+            attempt_no=self.info.attempt_no,
             operation_id=uuid4(),
             revision=SPEC["normal_revision" if self.info.normal else "revision"],
             workspace_hash=tree.hash,
@@ -113,7 +113,7 @@ class Session:
                 grant,
                 issued=issued,
                 now=datetime.now(UTC),
-                current_attempt=1,
+                current_attempt=self.info.attempt_no,
                 running=self.next_stage == cmd.stage,
                 lease_until=self.until,
                 consumed=grant.operation_id in self.consumed,
@@ -127,7 +127,7 @@ class Session:
         start = monotonic()
         tree = self.reconstruct(cmd)
         hidden = cmd.stage == "acceptance"
-        prefix = f"fa-{grant.task_id.hex}-1-{grant.operation_id.hex[:8]}-"
+        prefix = f"fa-{grant.task_id.hex}-{grant.attempt_no}-{grant.operation_id.hex[:8]}-"
         with TemporaryDirectory(dir=ROOT, prefix=prefix) as tmp:
             folder = Path(tmp) / "work"
             await asyncio.to_thread(populate, folder, tree, hidden)

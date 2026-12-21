@@ -19,6 +19,9 @@ button:hover{filter:brightness(.88)}.soft{background:#e8f2ef;color:#185e52}.dang
 .row{padding:14px 0;border-top:1px solid #e5ebea}.row span,form input{flex:1 1 140px}
 span,h1{overflow-wrap:anywhere}#note{color:#982417}#actions{margin-top:22px}#members{margin-top:20px}
 @media(max-width:760px){ #board{grid-template-columns:1fr}section,aside,#login{padding:18px}}
+#jobs{margin-top:22px;border-top:1px solid #dbe4e1;padding-top:18px}
+#output{max-height:340px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:#f4f6f5;padding:14px}
+#output:empty{display:none}
 </style>
 <header><strong><b>◈</b> ForgeAgent</strong><button id="logout" hidden>退出登录</button></header>
 <main>
@@ -39,6 +42,14 @@ span,h1{overflow-wrap:anywhere}#note{color:#982417}#actions{margin-top:22px}#mem
 <form id="add" hidden><input required id="person" aria-label="成员用户名" placeholder="已有账号的用户名"><select id="role" aria-label="新增角色"></select><button>添加成员</button></form>
 <div id="members"></div>
 <div id="actions"><button id="archive" class="soft" hidden>归档项目</button> <button id="remove" class="danger" hidden>申请删除</button></div>
+<div id="jobs" hidden>
+<h2>修复任务</h2>
+<p>{{ sample.instruction }}（离线回放）</p>
+<button id="submitJob">提交库存修复</button>
+<button id="reloadJobs" class="soft">刷新列表</button>
+<div id="jobList"></div>
+<pre id="output" aria-live="polite"></pre>
+</div>
 </section></div></main>
 <script>
 const el=id=>document.getElementById(id), projects='/v1/projects', auth='/v1/auth/';
@@ -93,8 +104,55 @@ function button(text,fn,style='soft'){
 }
 const states={active:'进行中',archived:'已归档 · 只读',deleting:'删除申请已受理 · 等待清理'};
 let generation=0;
+const sample={{ sample|tojson }};
+let feed;
+function stopFeed(){
+  feed?.close();feed=null;el('output').textContent='';
+}
+async function showJob(id,version){
+  const path='/v1/tasks/'+id;
+  const job=await api(path);
+  if(version!==generation)return;
+  stopFeed();
+  const out=el('output');
+  out.textContent=job.state+' · '+id+'\n';
+  if(!job.can_cancel){
+    out.textContent+=JSON.stringify(job.report||job.error,null,2)+'\n'+(job.patch||'');
+    return;
+  }
+  const stream=feed=new EventSource(path+'/events');
+  stream.addEventListener('task',act(async event=>{
+    if(feed!==stream)return;
+    const data=JSON.parse(event.data);
+    out.textContent+=data.seq+' · '+data.state+' · '+data.phase+'\n';
+    if(['SUCCEEDED','FAILED','CANCELLED','TIMED_OUT'].includes(data.state)){
+      stream.close();
+      await listJobs(version);
+      if(feed===stream)await showJob(id,version);
+    }
+  }));
+  stream.onerror=()=>{
+    if(feed!==stream)return;
+    stream.close();out.textContent='连接已断开，请刷新列表后重新查看。';
+  };
+}
+async function listJobs(version){
+  const jobs=await all(projects+'/'+selected+'/tasks');
+  if(version!==generation)return;
+  el('jobList').replaceChildren(...jobs.map(job=>{
+    const row=document.createElement('div');row.className='row';
+    row.append(button(job.id.slice(0,8)+' · '+job.state+' · 第 '+job.attempt+' 次尝试',()=>showJob(job.id,version)));
+    if(['RUNNING','RETRY_WAIT','QUEUED'].includes(job.state)){
+      row.append(button('取消任务',async()=>{
+        await api('/v1/tasks/'+job.id+'/cancel','POST');await listJobs(version);
+      },'danger'));
+    }
+    return row;
+  }));
+}
 async function render(id){
   const version=++generation;
+  stopFeed();el('jobs').hidden=true;el('jobList').replaceChildren();
   const items=await all(projects);
   if(version!==generation)return;
   selected=items.find(p=>p.id===id)?.id||items[0]?.id||'';
@@ -111,6 +169,24 @@ async function render(id){
   el('status').textContent=states[project.status]+' · '+project.role+' · '+people.length+' 位成员';
   el('archive').hidden=el('add').hidden=!project.permissions.manage;
   el('remove').hidden=!project.permissions.delete;
+  if(project.role!=='Viewer'){
+    el('jobs').hidden=false;
+    const submit=el('submitJob');
+    submit.hidden=!project.permissions.repair;
+    let requestKey=crypto.randomUUID();
+    submit.onclick=act(async()=>{
+      submit.disabled=true;
+      try{
+        const job=await api(url+'/tasks','POST',sample,requestKey);
+        requestKey=crypto.randomUUID();
+        if(version!==generation)return;
+        await listJobs(version);await showJob(job.task_id,version);
+      }finally{submit.disabled=false}
+    });
+    el('reloadJobs').onclick=act(()=>listJobs(version));
+    await listJobs(version);
+    if(version!==generation)return;
+  }
   el('archive').onclick=act(async()=>{
     if(!confirm('归档后项目将只读，确定继续？'))return;
     await api(url,'PATCH',{archive:true});await render(project.id);

@@ -25,3 +25,15 @@ services:
       interval: 2s
       timeout: 3s
       retries: 30
+  broker:
+    profiles: [test]
+    image: rabbitmq:4-alpine@sha256:7238c0fb55d0f18f338b675113e8d09222a2bf9749cd3bccc74e88a8fae99151
+    environment:
+      RABBITMQ_DEFAULT_USER: forgeagent
+      RABBITMQ_DEFAULT_PASS: ${FORGEAGENT_TEST_PASSWORD:?set a disposable test password}
+    ports: ["127.0.0.1:${FORGEAGENT_AMQP_PORT:-55672}:5672"]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 4s
+      timeout: 10s
+      retries: 20

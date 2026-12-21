@@ -159,3 +159,113 @@ records = sa.Table(
     sa.Column("expires_at", timestamp),
     created(),
 )
+
+
+tasks = sa.Table(
+    "tasks",
+    metadata,
+    sa.Column("id", sa.Uuid, primary_key=True),
+    sa.Column("project_id", sa.Uuid, sa.ForeignKey("projects.id"), nullable=False),
+    sa.ForeignKeyConstraint(
+        ["project_id", "id"], ["task_budgets.project_id", "task_budgets.task_id"]
+    ),
+    sa.Column("creator", sa.Uuid, sa.ForeignKey("users.id"), nullable=False),
+    sa.Column("revision", sa.Text, nullable=False),
+    sa.Column("profile", sa.Text, nullable=False),
+    sa.Column("state", sa.Text, nullable=False),
+    sa.Column("phase", sa.Text, nullable=False),
+    sa.Column("seq", sa.Integer, nullable=False),
+    sa.Column("generation", sa.Integer, nullable=False),
+    sa.Column("attempt", sa.Integer, nullable=False),
+    sa.Column("lease", timestamp),
+    sa.Column("due", timestamp, nullable=False),
+    sa.Column("deadline", timestamp, nullable=False),
+    sa.Column("hard_deadline", timestamp, nullable=False),
+    sa.Column("checkpoint", sa.Uuid),
+    sa.Column("report", sa.JSON),
+    sa.Column("patch", sa.Text),
+    sa.Column("patch_hash", sa.String(64)),
+    sa.Column("error", sa.Text),
+    created(),
+    sa.CheckConstraint(
+        "state in ('QUEUED','RUNNING','RETRY_WAIT','CANCELLING','SUCCEEDED','FAILED','TIMED_OUT','CANCELLED')"
+    ),
+    sa.CheckConstraint("(state in ('RUNNING','CANCELLING')) = (lease is not null)"),
+    sa.CheckConstraint("(state='SUCCEEDED') = (patch is not null and patch_hash is not null)"),
+    sa.Index("ix_task_scan", "state", "due"),
+    sa.Index("ix_task_project", "project_id", "creator", "state"),
+    sa.Index("ix_task_rate", "creator", "created_at"),
+)
+
+attempts = sa.Table(
+    "task_attempts",
+    metadata,
+    sa.Column("task_id", sa.Uuid, sa.ForeignKey("tasks.id"), primary_key=True),
+    sa.Column("attempt", sa.Integer, primary_key=True),
+    sa.Column("worker", sa.Text, nullable=False),
+    sa.Column("closed", timestamp),
+    created(),
+    sa.Index(
+        "one_active_attempt", "task_id", unique=True, postgresql_where=sa.text("closed is null")
+    ),
+)
+
+events = sa.Table(
+    "task_events",
+    metadata,
+    sa.Column("task_id", sa.Uuid, sa.ForeignKey("tasks.id"), primary_key=True),
+    sa.Column("seq", sa.Integer, primary_key=True),
+    sa.Column("state", sa.Text, nullable=False),
+    sa.Column("phase", sa.Text, nullable=False),
+    sa.Column("attempt", sa.Integer, nullable=False),
+    sa.Column("actor", sa.Uuid),
+    sa.Column("request_id", sa.Uuid, nullable=False),
+    created(),
+)
+
+outbox = sa.Table(
+    "outbox_events",
+    metadata,
+    sa.Column("id", sa.Uuid, primary_key=True),
+    sa.Column("task_id", sa.Uuid, nullable=False),
+    sa.Column("seq", sa.Integer, nullable=False),
+    sa.ForeignKeyConstraint(["task_id", "seq"], ["task_events.task_id", "task_events.seq"]),
+    sa.Column("topic", sa.Text, nullable=False),
+    sa.Column("generation", sa.Integer, nullable=False),
+    sa.Column("available", timestamp, nullable=False),
+    sa.Column("ticket", sa.Uuid),
+    sa.Column("tries", sa.Integer, nullable=False, server_default="0"),
+    sa.Column("sent", timestamp),
+    sa.Column("error", sa.Text),
+    created(),
+    sa.UniqueConstraint("task_id", "seq"),
+    sa.Index("ix_outbox_pending", "available", postgresql_where=sa.text("sent is null")),
+)
+
+checkpoints = sa.Table(
+    "checkpoints",
+    metadata,
+    sa.Column("id", sa.Uuid, primary_key=True),
+    sa.Column("task_id", sa.Uuid, nullable=False),
+    sa.Column("attempt", sa.Integer, nullable=False),
+    sa.ForeignKeyConstraint(
+        ["task_id", "attempt"], ["task_attempts.task_id", "task_attempts.attempt"]
+    ),
+    sa.Column("parent", sa.Uuid, sa.ForeignKey("checkpoints.id")),
+    sa.Column("payload", sa.JSON, nullable=False),
+    sa.Column("digest", sa.String(64), nullable=False),
+    created(),
+)
+operations = sa.Table(
+    "runner_operations",
+    metadata,
+    sa.Column("id", sa.Uuid, primary_key=True),
+    sa.Column("task_id", sa.Uuid, nullable=False),
+    sa.Column("attempt", sa.Integer, nullable=False),
+    sa.ForeignKeyConstraint(
+        ["task_id", "attempt"], ["task_attempts.task_id", "task_attempts.attempt"]
+    ),
+    sa.Column("stage", sa.Text, nullable=False),
+    sa.Column("workspace", sa.String(64), nullable=False),
+    created(),
+)

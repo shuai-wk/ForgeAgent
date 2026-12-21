@@ -86,6 +86,14 @@ async def current(request: Request) -> Identity:
         identity = Identity(UUID(data["sub"]), UUID(data["sid"]), browser)
     except (jwt.InvalidTokenError, ValueError, TypeError, AttributeError):
         raise unauthorized() from None
+    await check_session(r, identity)
+    if browser and request.method not in ("GET", "HEAD"):
+        verify_browser(request, r, identity.session)
+    await r.cache.limit(f"user:{identity.user}", 120)
+    return identity
+
+
+async def check_session(r: Resources, identity: Identity) -> None:
     async with r.db.connect() as conn:
         active = await conn.scalar(
             sa.select(sessions.c.id)
@@ -94,17 +102,13 @@ async def current(request: Request) -> Identity:
                 sessions.c.id == identity.session,
                 sessions.c.user_id == identity.user,
                 users.c.enabled,
-                sessions.c.browser == browser,
+                sessions.c.browser == identity.browser,
                 sessions.c.revoked_at.is_(None),
                 sessions.c.expires_at > sa.func.now(),
             )
         )
     if not active:
         raise unauthorized()
-    if browser and request.method not in ("GET", "HEAD"):
-        verify_browser(request, r, identity.session)
-    await r.cache.limit(f"user:{identity.user}", 120)
-    return identity
 
 
 Actor = Annotated[Identity, Depends(current)]

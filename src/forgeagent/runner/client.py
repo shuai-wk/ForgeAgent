@@ -2,7 +2,7 @@ import asyncio
 import os
 import re
 import sys
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 
 from pydantic import BaseModel, ValidationError
@@ -19,6 +19,7 @@ class Runner:
         self.base = base
         self.receipts: list[Receipt] = []
         self.lock = asyncio.Lock()
+        self.consume: Callable[[RunRequest, str], Awaitable[None]] | None = None
 
     async def send(self, cmd: BaseModel) -> None:
         assert self.process.stdin
@@ -45,6 +46,7 @@ class Runner:
                     grant = await self.receive(RunRequest)
                     if (
                         grant.task_id != self.info.task_id
+                        or grant.attempt_no != self.info.attempt_no
                         or grant.project_id != self.info.project_id
                         or grant.workspace_hash != tree.hash
                         or grant.test_profile_id != SPEC["test_profile_id"]
@@ -52,6 +54,8 @@ class Runner:
                         != SPEC["normal_revision" if self.info.normal else "revision"]
                     ):
                         raise RunError("RUNNER_GRANT_INVALID")
+                    if self.consume:
+                        await self.consume(grant, stage)
                     await self.send(grant)
                     receipt = await self.receive(Receipt)
             except (TimeoutError, OSError):
@@ -86,7 +90,7 @@ async def runner(info: SessionInfo) -> AsyncIterator[Runner]:
         "LANG",
     }
     env = {k: v for k, v in os.environ.items() if k.upper() in allowed}
-    base = baseline(info.normal)
+    base = await asyncio.to_thread(baseline, info.normal)
     process = await asyncio.create_subprocess_exec(
         sys.executable,
         "-I",

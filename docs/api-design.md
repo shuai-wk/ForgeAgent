@@ -1,4 +1,4 @@
-# 身份与项目 API · D9～D13
+# 身份、项目与任务 API · D9～D19
 
 前缀 `/v1`，JSON。示例中的 ID 为占位符。完整字段和类型见本地 `/docs`。默认仅本机演示，不向公网开放。项目写操作在事务内先锁项目再重新检查成员。修改成员、归档和删除申请均递增 permission_version，同事务写审计。
 
@@ -15,7 +15,7 @@
 |---|---|
 | POST /projects | `{"name":"demo"}` → 201，创建者为 Owner，初始模型预算为零 |
 | GET /projects?limit=20 | `{"items":[{"id":"<pid>","name":"demo","status":"active","role":"Owner"}],"has_more":false,"next_cursor":null}` |
-| GET /projects/{pid} | 详情另含 permission_version 和 permissions，manage、delete、repair、import 表达角色与状态允许的动作。任务与导入尚未接入 |
+| GET /projects/{pid} | 详情另含 permission_version 和 permissions，manage、delete、repair、import 表达角色与状态允许的动作。已接入离线任务，导入待后续实现 |
 | PATCH /projects/{pid} | Owner 发送 `{"name":"new"}` 改名或 `{"archive":true}` 归档。归档后只允许读取与申请删除 |
 | GET /projects/{pid}/members | 同上分页，成员项为 `{"id":"<uid>","username":"bob","role":"Viewer"}`。追加 /{uid} 读取单项 |
 | POST /projects/{pid}/members | Owner 发送 `{"username":"bob","role":"Developer"}` → 201，返回成员 id 和 role |
@@ -29,3 +29,28 @@
 错误示例为 `{"code":"RATE_LIMIT","message":"请求过于频繁","request_id":"<uuid>","retryable":true}`。429 带 Retry-After 秒数。入口按连接来源共享注册与登录额度 20 次/分钟，普通接口按用户 120 次/分钟，已授权项目路径另按项目 600 次/分钟。Redis Lua 使用服务端时间连续补充令牌。Redis 不可用时拒绝登录注册，普通访问仍检查 PostgreSQL，不依赖缓存授权。
 
 成员和会话直接读库。符号元数据缓存先检查项目访问权，再按项目、版本、构建代次、权限版本和符号摘要分键。命中保留 30～39 秒，缺失保留 5 秒。进程内合并同键请求，最多 8 个并行缓存回源。无权限结果不入缓存。当前由合成符号加载器验证，实际仓库版本解析和索引在后续阶段接入。
+
+## 离线修复任务
+
+登录后在项目页点「提交库存修复」，或向 `POST /v1/projects/{pid}/tasks` 发送下列 JSON。鉴权和 CSRF 规则同上。另附 `Idempotency-Key: demo-001`，键允许 1～100 个字母、数字、下划线、点或短横线。
+
+```json
+{
+  "revision": "83fff35db75b3f1b7102757d68caa92bf0c7bce5",
+  "instruction": "修复同一订单重复取消时库存被多次退回的问题，保留首次取消行为。",
+  "test_profile": "inventory-pytest-v1"
+}
+```
+
+- 首次写入和同参重放均返回 202 与 `{"task_id":"<uuid>"}`。同项目同用户同键异参返回 409，未登记的参数组合返回 422。也允许清单中的 normal_revision 做未复现对照。Viewer 不能提交。归档或删除中禁止新建。
+- `GET /v1/projects/{pid}/tasks?state=RUNNING&limit=20` 返回游标分页列表，省略 state 可查全部可见状态。Owner 访问全项目，Developer 仅本人。无权查看具体任务返回 404。
+- `GET /v1/tasks/{id}` 返回 state、phase、attempt、seq、deadline、calls、can_cancel、error、report、patch_hash 和 patch 等。成功报告包含各步测试结论和工作区摘要，补丁是纯文本。页面以 textContent 展示。
+- `POST /v1/tasks/{id}/cancel` 无请求体，返回当前状态，如 `{"state":"CANCELLING"}`。已终态请求保留原结论。运行中先阻止新操作，清理后取消。
+- `GET /v1/tasks/{id}/events` 返回 text/event-stream，可带 `Last-Event-ID: 5`，只返回 seq 大于 5 的事件。超出当前序号返回 410。每批重新检查会话和权限。事件名称为 task，心跳为 SSE 注释。终态发送完关闭。断开后重新读取不触发执行。
+
+```text
+id: 6
+event: task
+data: {"task_id":"<uuid>","seq":6,"state":"RUNNING","phase":"verified","attempt":1,"actor":null,"request_id":"<uuid>","created_at":"2026-12-21T07:30:00+00:00","version":1}
+
+```

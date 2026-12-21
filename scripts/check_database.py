@@ -54,7 +54,7 @@ def main() -> None:
             "(SELECT count(*) FROM pg_tables WHERE schemaname='public')",
         )
         for action in (
-            ("upgrade", "0001"),
+            ("upgrade", "0002"),
             ("upgrade", "head"),
             ("current",),
             ("downgrade", "base"),
@@ -63,11 +63,17 @@ def main() -> None:
         ):
             print("alembic", *action, flush=True)
             run(python, "-m", "alembic", *action)
-        run(python, "-m", "pytest", "-q", "--tb=short", "tests/integration")
+        if os.getenv("FORGEAGENT_CHECK_TASKS") == "1":
+            run(*compose, "up", "-d", "--wait", "--wait-timeout", "120", "broker")
+            run(*compose, "stop", "broker")
+            run(python, "scripts/check_tasks.py", "offline")
+            run(*compose, "up", "-d", "--wait", "--wait-timeout", "120", "broker")
+            run(python, "scripts/check_tasks.py", "recover")
         if os.getenv("FORGEAGENT_CHECK_UI") == "1":
             run(python, "scripts/check_dashboard.py")
+        run(python, "-m", "pytest", "-q", "--tb=short", "tests/integration")
     finally:
-        run(*compose, "down")
+        run(*compose, "down", "--volumes")
 
 
 if __name__ == "__main__":

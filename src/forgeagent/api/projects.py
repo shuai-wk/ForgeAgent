@@ -9,6 +9,7 @@ from pydantic import Field
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from forgeagent.db.schema import audit, members, projects, records, users
+from forgeagent.tasks.service import revoke
 
 from .auth import Actor, Input, digest
 from .common import Problem, Resources, missing, resources
@@ -174,6 +175,8 @@ async def change(request: Request, who: Actor, pid: UUID, body: Change) -> Row:
         if body.archive:
             values["status"] = "archived"
         await conn.execute(projects.update().where(projects.c.id == pid).values(**values))
+        if body.archive:
+            await revoke(conn, pid, None, who.user, request.state.request_id)
         await log(conn, request, who.user, pid, "archive" if body.archive else "rename", pid)
         return await access(conn, pid, who.user)
 
@@ -208,6 +211,7 @@ async def delete(
             .where(projects.c.id == pid)
             .values(status="deleting", permission_version=projects.c.permission_version + 1)
         )
+        await revoke(conn, pid, None, who.user, request.state.request_id)
         await log(conn, request, who.user, pid, "delete_requested", task)
         return {"cleanup_id": task, "status": "pending"}
 
@@ -300,6 +304,8 @@ async def mutate(
             .where(projects.c.id == pid)
             .values(permission_version=projects.c.permission_version + 1)
         )
+        if old and role in (None, "Viewer"):
+            await revoke(conn, pid, uid, who.user, request.state.request_id)
         await log(conn, request, who.user, pid, f"member:{old}:{role}", uid)
         return {"id": uid, "role": role}
 

@@ -16,6 +16,7 @@ dependencies = [
     "redis>=8.2.1",
     "uvicorn>=0.58.0",
     "jinja2>=3.1.6",
+    "celery==5.5.3",
 ]
 
 [project.scripts]
@@ -46,3 +47,7 @@ strict = true
 
 [dependency-groups]
 fixture = ['pytest>=8.3,<10']
+
+[[tool.mypy.overrides]]
+module = ["celery.*","kombu.*"]
+ignore_missing_imports = true

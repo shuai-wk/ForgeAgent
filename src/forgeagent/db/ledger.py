@@ -8,13 +8,15 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from forgeagent.llm.contracts import GatewayError, Reservation, Usage
+from forgeagent.tasks.service import Lease, guard
 
 from .schema import budgets, calls, projects
 
 
 class PostgresLedger:
-    def __init__(self, engine: AsyncEngine) -> None:
+    def __init__(self, engine: AsyncEngine, lease: Lease | None = None) -> None:
         self.engine = engine
+        self.lease = lease
 
     async def reserve(self, entry: Reservation) -> None:
         c = calls.c
@@ -64,10 +66,21 @@ class PostgresLedger:
             )
             if project is None or task is None:
                 raise GatewayError("MISSING_BUDGET")
+            if self.lease:
+                await guard(conn, self.lease)
+                if (
+                    entry.task_id != self.lease.task
+                    or entry.provider != "replay"
+                    or entry.reserved_cost
+                ):
+                    raise GatewayError("MISSING_BUDGET")
             for limit, query in (
                 (project, totals),
                 (task, totals.where(c.task_id == entry.task_id)),
             ):
+                if self.lease and limit is project:
+                    # Local scripted replay consumes only the task's non-billable budget.
+                    continue
                 count, tokens, cost = (await conn.execute(query)).one()
                 if (
                     count >= limit["max_calls"]
@@ -89,6 +102,8 @@ class PostgresLedger:
         error: str | None,
     ) -> None:
         async with self.engine.begin() as conn:
+            if self.lease:
+                await guard(conn, self.lease)
             result = await conn.execute(
                 calls.update()
                 .where(

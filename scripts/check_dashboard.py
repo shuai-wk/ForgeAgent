@@ -7,6 +7,7 @@ import time
 
 import uvicorn
 from playwright.sync_api import expect, sync_playwright
+from task_demo import services
 
 
 def main() -> None:
@@ -47,10 +48,22 @@ def main() -> None:
             expect(page.locator("#members")).to_contain_text(member)
             page.reload()
             expect(page.locator("#status")).to_contain_text("2 位成员")
+            page.locator("#submitJob").click()
+            expect(page.locator("#output")).to_contain_text("queued")
+            page.get_by_role("button", name="取消任务").click()
+            expect(page.locator("#output")).to_contain_text("CANCELLED")
+            if os.getenv("FORGEAGENT_CHECK_TASKS") == "1":
+                with services(api=False):
+                    page.locator("#submitJob").click()
+                    expect(page.locator("#output")).to_contain_text("patch_sha256", timeout=100000)
+                    expect(page.locator("#output")).to_contain_text("SUCCEEDED")
+                    expect(page.locator("#output")).to_contain_text("acceptance")
+                    print("Browser to Runner and back passed", flush=True)
             page.on("dialog", lambda dialog: dialog.accept())
             page.locator("#archive").click()
             expect(page.locator("#status")).to_contain_text("已归档")
             expect(page.locator("#add")).to_be_hidden()
+            expect(page.locator("#submitJob")).to_be_hidden()
             browser.close()
             print("Dashboard smoke passed")
     finally:

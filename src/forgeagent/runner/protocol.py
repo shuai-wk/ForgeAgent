@@ -13,6 +13,7 @@ class SessionInfo(Strict):
     project_id: UUID
     task_id: UUID
     normal: bool = False
+    attempt_no: int = Field(default=1, ge=1)
 
 
 class Prepare(Strict):
