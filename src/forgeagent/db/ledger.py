@@ -20,8 +20,10 @@ class PostgresLedger:
         lease: Lease | None = None,
         *,
         offline_message: UUID | None = None,
+        review: bool = False,
     ) -> None:
         self.engine = engine
+        self.review = review
         self.lease = lease
         self.offline_message = offline_message
 
@@ -95,15 +97,21 @@ class PostgresLedger:
                 await guard(conn, self.lease)
                 if (
                     entry.task_id != self.lease.task
-                    or entry.provider != "replay"
-                    or entry.reserved_cost
+                    or (not self.review and (entry.provider != "replay" or entry.reserved_cost))
+                    or (
+                        self.review
+                        and (
+                            entry.provider != "https://api.deepseek.com"
+                            or entry.model != "deepseek-flash"
+                        )
+                    )
                 ):
                     raise GatewayError("MISSING_BUDGET")
             for limit, query in (
                 (project, totals),
                 (task, totals.where(c.task_id == entry.task_id)),
             ):
-                if (self.lease or self.offline_message) and limit is project:
+                if not self.review and (self.lease or self.offline_message) and limit is project:
                     # Local scripted replay consumes only the task's non-billable budget.
                     continue
                 count, tokens, cost = (await conn.execute(query)).one()

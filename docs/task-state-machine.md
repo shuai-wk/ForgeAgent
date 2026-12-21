@@ -1,6 +1,6 @@
 # 任务状态与恢复契约
 
-D19 已实现 [TaskService](../src/forgeagent/tasks/service.py)、[Relay](../src/forgeagent/tasks/relay.py) 与 [Worker](../src/forgeagent/tasks/broker.py)。下图包含后续审批设计，当前不进入 WAITING_APPROVAL。状态决定执行权，phase 记录进度，图快照、消息确认、容器状态都不能直接修改任务结论。
+D19 已实现 [TaskService](../src/forgeagent/tasks/service.py)、[Relay](../src/forgeagent/tasks/relay.py) 与 [Worker](../src/forgeagent/tasks/broker.py)。D35 已启用 WAITING_APPROVAL。状态决定执行权，phase 记录进度，图快照、消息确认、容器状态都不能直接修改任务结论。
 
 ```mermaid
 stateDiagram-v2
@@ -52,3 +52,7 @@ stateDiagram-v2
 每个 Worker 业务写入先校验成员、状态、尝试、事件版本、租约与执行截止。成员失权、项目归档或申请删除与触发取消同事务。清理未确认超过 60 秒记录 CLEANUP_PENDING。补丁与报告目前限合成样本，校验通过后在终态事务内直接写 PostgreSQL。独立存储发布、告警和失联容器扫描待后续阶段。
 
 [演练脚本](../scripts/check_tasks.py) 使用专用临时栈。先停 Broker，再落两个任务，首次投递失败时检查未确认行。恢复后向无绑定路由发布，再模拟确认后未写回数据库的故障窗口。重复投递同一消息并让一个专用进程在 planned 检查点提交后退出，检查重领次数、持久调用数、最终摘要与测试结果。另用非法代次核对死信，6 账户各提交 5 个短任务检查双进程积压清空。短任务用受控失败码 SHORT_CONTROL 结束，不计入修复成功率。
+
+## D35 · 审批和账本
+
+审批等待上限累计 30 分钟，每次暂停记下剩余执行微秒及等待起点，恢复时使用数据库时间重新计算并受总硬期限限制。批准只分配下一调度代次，不增加失租次数。拒绝为 CANCELLED，超时为 TIMED_OUT。失权后不能批准，已批准但未领取时发现审批者不再是 Owner 则重新等待。工具记录、预算和候选不随批准重置。尝试关闭时未完成的预留标为 UNKNOWN，继续计入余额。真实费用仍需供应商账单对账。

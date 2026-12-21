@@ -1,0 +1,7 @@
+{
+  "action": "replace",
+  "file": "dates.py",
+  "before": "    if day.month == 2 and day.day == 28:\n        return date(day.year, 3, 1)\n    return day + timedelta(days=1)",
+  "after": "    return day + timedelta(days=1)",
+  "intent": "修复跨闰年二月底计算次日时遗漏 2 月 29 日的问题。"
+}

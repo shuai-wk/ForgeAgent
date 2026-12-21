@@ -1,0 +1,22 @@
+{
+  "id": "pagination-last-page",
+  "status": "frozen",
+  "split": "development",
+  "instruction": "修复非整页结果遗漏最后一条记录的问题。",
+  "allowed_files": [
+    "pagination.py"
+  ],
+  "target": "test_pagination.py::test_partial_page",
+  "expected": "11 条记录每页 5 条时，第三页保留第 11 条。",
+  "known_pass": [
+    "test_pagination.py::test_empty",
+    "test_pagination.py::test_exact_multiple"
+  ],
+  "acceptance": "独立检查分页拼接后无重复无遗漏，并保持顺序。",
+  "revision": "bf8ed9cde58171f92458c0ab44fbc2fa8f2d78c3",
+  "test_profile_id": "pagination-pytest-v1",
+  "expected_failure": "PARTIAL_PAGE",
+  "reference": "private/reference.patch",
+  "behavior_sha256": "170a151790ab7645699c9dc6915b67bc73ba287d94f281e05396d8d3adcb1829",
+  "base_image": "python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016"
+}

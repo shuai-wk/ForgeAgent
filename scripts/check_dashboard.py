@@ -4,6 +4,7 @@ import os
 import secrets
 import threading
 import time
+from hashlib import sha256
 
 import uvicorn
 from playwright.sync_api import expect, sync_playwright
@@ -88,10 +89,25 @@ def main() -> None:
                         "第 1 代 · 当前"
                     )
                     print("Index, search, citation and rollback passed", flush=True)
-                    page.locator("#submitJob").click()
+                    page.locator("#catalog").select_option(index=0)
+                    page.locator("#import").click()
+                    expect(page.locator("#binding")).to_contain_text("inventory", timeout=60000)
+                    page.locator("#approval").check()
+                    page.locator("#prompt").fill("为什么重复取消会多退库存？")
+                    page.locator("#ask button").click()
+                    page.get_by_role("button", name="查看修复草稿").click(timeout=45000)
+                    page.get_by_role("button", name="批准计划").click(timeout=60000)
                     expect(page.locator("#output")).to_contain_text("patch_sha256", timeout=100000)
                     expect(page.locator("#output")).to_contain_text("SUCCEEDED")
                     expect(page.locator("#output")).to_contain_text("acceptance")
+                    expect(page.get_by_role("link", name="下载补丁")).to_be_visible()
+                    with page.expect_download() as download:
+                        page.get_by_role("link", name="下载补丁").click()
+                    published = download.value.path().read_bytes()
+                    assert published.startswith(b"--- a/inventory.py")
+                    expect(page.locator("#output")).to_contain_text(sha256(published).hexdigest())
+                    page.get_by_role("button", name="查看候选与工具记录").click()
+                    expect(page.locator("#output")).to_contain_text("apply_patch")
                     print("Browser to Runner and back passed", flush=True)
             page.locator("#archive").click()
             expect(page.locator("#status")).to_contain_text("已归档")

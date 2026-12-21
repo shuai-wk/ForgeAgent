@@ -1,0 +1,22 @@
+{
+  "id": "date-leap-boundary",
+  "status": "frozen",
+  "split": "development",
+  "instruction": "修复跨闰年二月底计算次日时遗漏 2 月 29 日的问题。",
+  "allowed_files": [
+    "dates.py"
+  ],
+  "target": "test_dates.py::test_leap_day",
+  "expected": "2024-02-28 的次日应为 2024-02-29。",
+  "known_pass": [
+    "test_dates.py::test_ordinary_february",
+    "test_dates.py::test_year_end"
+  ],
+  "acceptance": "独立检查世纪年边界与跨月连续性。",
+  "revision": "045211eac0854223e56069f03007fe7ebfa64218",
+  "test_profile_id": "dates-pytest-v1",
+  "expected_failure": "LEAP_DAY",
+  "reference": "private/reference.patch",
+  "behavior_sha256": "c2c8eccbc7df773a90b06bc7020d20e96ac0227d39c28b6c6acba71b1e726555",
+  "base_image": "python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016"
+}

@@ -1,0 +1,108 @@
+{
+  "task_id": "c0f301f7-5319-4bc9-b333-45628768e004",
+  "timestamp": "2026-12-21T12:47:20.944507+00:00",
+  "case": "stock-duplicate-cancel",
+  "status": "SUCCEEDED",
+  "error": null,
+  "model": {
+    "provider": "https://api.deepseek.com",
+    "model": "deepseek-flash",
+    "window": 8192,
+    "max_output": 1024,
+    "temperature": 0.0,
+    "timeout_s": 60.0,
+    "price_version": "deepseek-2026-12-20-peak",
+    "input_per_million": "0.30",
+    "output_per_million": "1.20"
+  },
+  "limits": {
+    "calls": 6,
+    "usd": "0.02"
+  },
+  "patch_sha256": "42573a19e6ba961422d83a294fce445dd763d1a09e7f97068660d8c87fdf0ff7",
+  "report": {
+    "attempt": 1,
+    "revision": "83fff35db75b3f1b7102757d68caa92bf0c7bce5",
+    "tests": [
+      {
+        "stage": "baseline",
+        "result": "REPRODUCED",
+        "collected": 3,
+        "workspace": "25a0dd80dff532c3f005aeb188744323fade8d37ae2bfd878522f473c17dd285",
+        "patch_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "stage": "candidate",
+        "result": "PASSED",
+        "collected": 3,
+        "workspace": "a8b963665e91c20543a5e06b556213de87e076c893dbc2fd586539d3a418aaf8",
+        "patch_hash": "42573a19e6ba961422d83a294fce445dd763d1a09e7f97068660d8c87fdf0ff7"
+      },
+      {
+        "stage": "verify",
+        "result": "PASSED",
+        "collected": 3,
+        "workspace": "a8b963665e91c20543a5e06b556213de87e076c893dbc2fd586539d3a418aaf8",
+        "patch_hash": "42573a19e6ba961422d83a294fce445dd763d1a09e7f97068660d8c87fdf0ff7"
+      },
+      {
+        "stage": "acceptance",
+        "result": "PASSED",
+        "collected": 2,
+        "workspace": "a8b963665e91c20543a5e06b556213de87e076c893dbc2fd586539d3a418aaf8",
+        "patch_hash": "42573a19e6ba961422d83a294fce445dd763d1a09e7f97068660d8c87fdf0ff7"
+      }
+    ],
+    "patch_sha256": "42573a19e6ba961422d83a294fce445dd763d1a09e7f97068660d8c87fdf0ff7",
+    "restored": false
+  },
+  "tools": [
+    {
+      "tool": "find_symbol",
+      "version": 1,
+      "attempt": 1,
+      "bytes": 146,
+      "ms": 0
+    },
+    {
+      "tool": "find_references",
+      "version": 1,
+      "attempt": 1,
+      "bytes": 322,
+      "ms": 0
+    },
+    {
+      "tool": "read_file",
+      "version": 1,
+      "attempt": 1,
+      "bytes": 409,
+      "ms": 0
+    },
+    {
+      "tool": "apply_patch",
+      "version": 1,
+      "attempt": 1,
+      "bytes": 430,
+      "ms": 14
+    },
+    {
+      "tool": "run_tests",
+      "version": 1,
+      "attempt": 1,
+      "bytes": 115,
+      "ms": 14
+    }
+  ],
+  "calls": [
+    {
+      "request_id": "ee0fce73-69a4-403e-acee-3ef0bfe18c48",
+      "status": "SETTLED",
+      "reserved_cost": "0.001636800",
+      "actual_cost": "0.000185700",
+      "input_tokens": "327",
+      "output_tokens": "73",
+      "elapsed_ms": "2047",
+      "error_code": "None"
+    }
+  ]
+}

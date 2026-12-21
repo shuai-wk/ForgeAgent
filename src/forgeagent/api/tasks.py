@@ -3,7 +3,7 @@ import json
 from collections.abc import AsyncIterator
 from contextlib import suppress
 from time import monotonic
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 import sqlalchemy as sa
@@ -12,10 +12,12 @@ from pydantic import Field
 from redis.exceptions import RedisError
 
 from forgeagent.db.schema import calls, events, tasks
+from forgeagent.runner.workspace import PROFILES, digest, module_for
 from forgeagent.tasks.service import FINAL, Row, TaskService, authorize
 
 from .auth import Actor, Input, check_session
 from .common import Problem, missing, resources
+from .indexes import Key
 from .projects import Size, authorized, page
 from .streams import check_offset, connect
 
@@ -23,6 +25,8 @@ router = APIRouter(prefix="/v1")
 
 
 class Repair(Input):
+    require_approval: bool = False
+    source_message_id: UUID | None = Field(None, strict=False)
     revision: str = Field(max_length=64)
     instruction: str = Field(max_length=500)
     test_profile: str = Field(max_length=80)
@@ -38,7 +42,11 @@ async def create(
 ) -> Row:
     await authorized(request, who, pid)
     tid = await TaskService(resources(request).db).create(
-        pid, who.user, key, body.model_dump(), request.state.request_id
+        pid,
+        who.user,
+        key,
+        body.model_dump(mode="json", exclude_defaults=True),
+        request.state.request_id,
     )
     return {"task_id": tid}
 
@@ -67,7 +75,14 @@ async def listing(
     if p["role"] != "Owner":
         q = q.where(tasks.c.creator == who.user)
     if state:
-        if state not in (*FINAL, "RUNNING", "QUEUED", "CANCELLING", "RETRY_WAIT"):
+        if state not in (
+            *FINAL,
+            "RUNNING",
+            "QUEUED",
+            "CANCELLING",
+            "RETRY_WAIT",
+            "WAITING_APPROVAL",
+        ):
             raise Problem(422, "INVALID_STATE", "未知状态")
         q = q.where(tasks.c.state == state)
     async with resources(request).db.connect() as c:
@@ -116,7 +131,11 @@ async def detail(request: Request, who: Actor, tid: UUID) -> Row:
             "patch_hash",
             "patch",
         )
-    } | {"calls": count, "can_cancel": t["state"] not in FINAL}
+    } | {
+        "calls": count,
+        "can_cancel": t["state"] not in FINAL,
+        "workflow": {k: v for k, v in t["workflow"].items() if k not in ("frozen", "versions")},
+    }
 
 
 @router.post("/tasks/{tid}/cancel")
@@ -198,3 +217,107 @@ async def stream(
                 await channel.aclose()
 
     return await connect(request, who, generate(), offset == t["seq"] and t["state"] in FINAL)
+
+
+class Decision(Input):
+    version: int = Field(ge=1, le=3)
+    plan_hash: str = Field(pattern=r"^[a-f0-9]{64}$")
+    approve: bool
+
+
+@router.post("/tasks/{tid}/approval")
+async def approval(request: Request, who: Actor, tid: UUID, body: Decision) -> Row:
+    return dict(
+        state=await TaskService(resources(request).db).approval(
+            tid, who.user, request.state.request_id, body.plan_hash, body.approve, body.version
+        )
+    )
+
+
+@router.get("/tasks/{tid}/steps")
+async def steps(request: Request, who: Actor, tid: UUID) -> Row:
+    t = await read(request, who, tid)
+    return dict(items=t["workflow"].get("tools", []), plan=t["workflow"].get("plan"))
+
+
+@router.get("/tasks/{tid}/patches")
+async def versions(request: Request, who: Actor, tid: UUID) -> Row:
+    t = await read(request, who, tid)
+    return dict(
+        items=[
+            {k: v for k, v in item.items() if k != "patch"}
+            for item in t["workflow"].get("versions", [])
+        ],
+        best=t["workflow"].get("best"),
+    )
+
+
+@router.get("/tasks/{tid}/patches/{number}")
+async def candidate(request: Request, who: Actor, tid: UUID, number: int) -> Row:
+    t = await read(request, who, tid)
+    for item in t["workflow"].get("versions", []):
+        if item["number"] == number:
+            return dict(item)
+    raise missing()
+
+
+@router.get("/tasks/{tid}/artifacts/{kind}")
+async def download(
+    request: Request, who: Actor, tid: UUID, kind: Literal["patch", "report"]
+) -> Response:
+    t = await read(request, who, tid)
+    if t["state"] not in FINAL:
+        raise missing()
+    if kind == "patch":
+        if t["state"] != "SUCCEEDED":
+            raise missing()
+        data = t["patch"].encode()
+        if digest(data) != t["patch_hash"]:
+            raise Problem(409, "DIGEST_MISMATCH", "补丁校验失败")
+        media, suffix = "text/x-diff", "patch"
+    else:
+        data = json.dumps(
+            t["report"] or dict(state=t["state"], error=t["error"]),
+            ensure_ascii=False,
+            sort_keys=True,
+        ).encode()
+        media, suffix = "application/json", "json"
+    return Response(
+        data,
+        media_type=media,
+        headers={
+            "Content-Disposition": f'attachment; filename="{tid}.{suffix}"',
+            "X-Content-SHA256": digest(data),
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.post("/tasks/{tid}/reverify", status_code=202)
+async def reverify(request: Request, who: Actor, tid: UUID, key: Key) -> Row:
+    return await derive(request, who, tid, key, "reverify")
+
+
+@router.post("/tasks/{tid}/rerun", status_code=202)
+async def rerun(request: Request, who: Actor, tid: UUID, key: Key) -> Row:
+    return await derive(request, who, tid, key, "rerun")
+
+
+async def derive(request: Request, who: Actor, tid: UUID, key: str, mode: str) -> Row:
+    t = await read(request, who, tid)
+    if t["state"] not in FINAL:
+        raise Problem(409, "NOT_FINISHED", "原任务未结束")
+    spec = PROFILES[module_for(t["revision"])]
+    params = dict(
+        parent_task_id=str(tid),
+        mode=mode,
+        revision=t["revision"],
+        instruction=spec["instruction"],
+        test_profile=t["profile"],
+        require_approval=mode == "rerun" and t["workflow"].get("approval", False),
+    )
+    return dict(
+        task_id=await TaskService(resources(request).db).create(
+            t["project_id"], who.user, key, params, request.state.request_id
+        )
+    )

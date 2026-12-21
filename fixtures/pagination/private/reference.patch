@@ -1,0 +1,9 @@
+--- a/pagination.py
++++ b/pagination.py
+@@ -2,5 +2,5 @@
+     start = (number - 1) * size
+     stop = start + size
+     if stop > len(items):
+-        stop = len(items) - 1
++        stop = len(items)
+     return items[start:stop]

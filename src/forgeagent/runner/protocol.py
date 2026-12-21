@@ -12,6 +12,7 @@ Stage = Literal["baseline", "candidate", "verify", "acceptance"]
 class SessionInfo(Strict):
     project_id: UUID
     task_id: UUID
+    module: Literal["inventory", "dates", "pagination"] = "inventory"
     normal: bool = False
     attempt_no: int = Field(default=1, ge=1)
 

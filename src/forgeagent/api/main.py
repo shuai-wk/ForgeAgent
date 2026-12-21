@@ -20,7 +20,7 @@ from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from forgeagent.db.config import test_database_url
-from forgeagent.runner.workspace import SPEC
+from forgeagent.runner.workspace import PROFILES
 
 from . import auth, chat, indexes, projects, tasks
 from .common import Cache, Problem, Resources
@@ -134,11 +134,14 @@ async def home(request: Request) -> Response:
         "index.html",
         {
             "registration": request.app.state.resources.registration,
-            "sample": dict(
-                revision=SPEC["revision"],
-                instruction=SPEC["instruction"],
-                test_profile=SPEC["test_profile_id"],
-            ),
+            "cases": [
+                dict(
+                    revision=s["revision"],
+                    instruction=s["instruction"],
+                    test_profile=s["test_profile_id"],
+                )
+                for s in PROFILES.values()
+            ],
         },
     )
 

@@ -42,3 +42,7 @@ docker compose -p forgeagent-d8 --profile test down
 ## 阶段 5 回放
 
 code-qa-replay-v1 使用 evidence-only-v1 模板。规则、问题、证据与历史分字段序列化。窗口 8192，输出预留 1024，固定封装 128。只准 replay 和零费用，PostgresLedger 验证生成状态与截止时间，每回答预留一次调用。物理请求和结算落 model_calls。页面消息记录 UTF-8 字节计数和请求 ID。回放先校验完整结构再向页面分片，计量及首片时间不能当成线上 Token 或供应商延迟。
+
+## D36 · 受控真实复核
+
+[独立脚本](../scripts/review_agent.py) 限合成库存题，要求显式授权 UUID、专用测试库和进程环境密钥。固定单次授权最多 6 次、0.02 美元。使用异步修复图和受租约保护的账本，真实路径同时核对项目与任务上限，禁用 HTTP 重试。默认的任务服务、浏览器、CI 与离线验收没有付费入口。禁止复用本次授权重新运行。金额按[官方价目](https://api-docs.deepseek.com/quick_start/pricing/)高峰未缓存价估算，详见[原始输出摘要](evidence/phase6/live.json)。

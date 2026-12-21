@@ -182,13 +182,14 @@ tasks = sa.Table(
     sa.Column("deadline", timestamp, nullable=False),
     sa.Column("hard_deadline", timestamp, nullable=False),
     sa.Column("checkpoint", sa.Uuid),
+    sa.Column("workflow", sa.JSON, nullable=False, server_default=sa.text("'{}'::json")),
     sa.Column("report", sa.JSON),
     sa.Column("patch", sa.Text),
     sa.Column("patch_hash", sa.String(64)),
     sa.Column("error", sa.Text),
     created(),
     sa.CheckConstraint(
-        "state in ('QUEUED','RUNNING','RETRY_WAIT','CANCELLING','SUCCEEDED','FAILED','TIMED_OUT','CANCELLED')"
+        "state in ('QUEUED','RUNNING','RETRY_WAIT','WAITING_APPROVAL','CANCELLING','SUCCEEDED','FAILED','TIMED_OUT','CANCELLED')"
     ),
     sa.CheckConstraint("(state in ('RUNNING','CANCELLING')) = (lease is not null)"),
     sa.CheckConstraint("(state='SUCCEEDED') = (patch is not null and patch_hash is not null)"),

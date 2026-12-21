@@ -13,6 +13,7 @@ from forgeagent.api.common import Problem, missing
 from forgeagent.db.schema import (
     attempts,
     budgets,
+    calls,
     checkpoints,
     events,
     members,
@@ -24,7 +25,7 @@ from forgeagent.db.schema import (
     users,
 )
 from forgeagent.runner.contracts import RunRequest
-from forgeagent.runner.workspace import SPEC, digest
+from forgeagent.runner.workspace import PROFILES, RunError, digest, module_for
 
 Row = dict[str, Any]
 FINAL = ("SUCCEEDED", "FAILED", "CANCELLED", "TIMED_OUT")
@@ -48,6 +49,10 @@ class Lease:
     version: int
     revision: str
     checkpoint: UUID | None
+
+
+class Paused(Exception):
+    """Approval checkpoint has committed and released its execution slot."""
 
 
 async def role(c: AsyncConnection, pid: UUID, user: UUID) -> str | None:
@@ -99,6 +104,12 @@ async def event(
     if t["state"] in FINAL:
         raise Lost()
     if state not in ACTIVE:
+        if t["state"] in ACTIVE:
+            await c.execute(
+                calls.update()
+                .where(calls.c.task_id == t["id"], calls.c.status == "RESERVED")
+                .values(status="UNKNOWN", error_code="ATTEMPT_CLOSED")
+            )
         changes["lease"] = None
         if t["state"] in ACTIVE:
             await c.execute(
@@ -117,6 +128,8 @@ async def event(
     if t["state"] == "RUNNING" and phase in {
         "reproduced",
         "planned",
+        "approval_required",
+        "rollback",
         "candidate",
         "verified",
         "finished",
@@ -234,12 +247,51 @@ class TaskService:
                     raise Problem(409, "IDEMPOTENCY_CONFLICT", "相同键对应不同请求")
                 else:
                     return UUID(str(previous["resource_id"]))
+            try:
+                spec = PROFILES[module_for(params["revision"])]
+            except RunError:
+                raise Problem(422, "UNREGISTERED", "未登记的版本") from None
             if (
-                params["revision"] not in (SPEC["revision"], SPEC["normal_revision"])
-                or params["test_profile"] != SPEC["test_profile_id"]
-                or params["instruction"] != SPEC["instruction"]
+                params["test_profile"] != spec["test_profile_id"]
+                or params["instruction"] != spec["instruction"]
             ):
-                raise Problem(422, "UNREGISTERED", "仅支持已登记的库存题及其正常对照")
+                raise Problem(422, "UNREGISTERED", "需求与测试配置不匹配")
+            workflow: Row = dict(
+                approval=params.get("require_approval", False),
+                failures=0,
+                versions=[],
+                tools=[],
+                wait_us=0,
+            )
+            if source := params.get("source_message_id"):
+                from forgeagent.qa.service import lookup
+
+                thread, msg = await lookup(c, user, UUID(str(source)))
+                if (
+                    thread["project_id"] != pid
+                    or thread["revision"] != params["revision"]
+                    or msg["status"] != "COMPLETE"
+                    or not any(x["symbol"] == "cancel" for x in msg["citations"])
+                ):
+                    raise missing()
+                workflow["source"] = dict(
+                    message_id=str(source),
+                    citations=msg["citations"],
+                    generation=thread["generation"],
+                )
+            if parent := params.get("parent_task_id"):
+                prior = await locked(c, UUID(str(parent)))
+                await authorize(c, prior, user)
+                if prior["project_id"] != pid or prior["revision"] != params["revision"]:
+                    raise missing()
+                workflow.update(parent_task_id=str(parent), mode=params["mode"])
+                if params["mode"] == "reverify":
+                    if (
+                        prior["state"] != "SUCCEEDED"
+                        or digest(prior["patch"].encode()) != prior["patch_hash"]
+                    ):
+                        raise Problem(409, "NOT_PUBLISHED", "无可复测补丁")
+                    workflow.update(frozen=prior["patch"], frozen_hash=prior["patch_hash"])
             # Serialize admission across projects. Only newly committed rows count.
             await c.execute(sa.text("select pg_advisory_xact_lock(34001)"))
             recent = await c.scalar(
@@ -275,6 +327,7 @@ class TaskService:
                 creator=user,
                 revision=params["revision"],
                 profile=params["test_profile"],
+                workflow=workflow,
                 state="QUEUED",
                 phase="queued",
                 seq=0,
@@ -306,6 +359,25 @@ class TaskService:
                 return None
             if now >= t["deadline"]:
                 await event(c, t, "TIMED_OUT", "expired")
+                return None
+            flow = dict(t["workflow"])
+            if (
+                flow.get("approved")
+                and await role(c, t["project_id"], UUID(flow["approver"])) != "Owner"
+            ):
+                flow.pop("approved")
+                flow.pop("approver")
+                remaining = timedelta(minutes=30) - timedelta(microseconds=flow["wait_us"])
+                flow["remaining_us"] = int((t["deadline"] - now).total_seconds() * 1000000)
+                await event(
+                    c,
+                    t,
+                    "WAITING_APPROVAL",
+                    "approval_revoked",
+                    workflow=flow,
+                    due=now,
+                    deadline=min(t["hard_deadline"], now + remaining),
+                )
                 return None
             await c.execute(sa.text("select pg_advisory_xact_lock(34002)"))
             busy = list(
@@ -368,6 +440,13 @@ class TaskService:
                 t["profile"],
             ) or grant.expires_at <= (await c.execute(sa.select(clock()))).scalar_one():
                 raise Lost()
+            count = (
+                sa.select(sa.func.count())
+                .select_from(operations)
+                .where(operations.c.task_id == lease.task)
+            )
+            if (await c.scalar(count) or 0) >= (6 if stage in ("baseline", "candidate") else 8):
+                raise RunError("BUDGET_EXHAUSTED")
             await c.execute(
                 operations.insert().values(
                     id=grant.operation_id,
@@ -392,7 +471,36 @@ class TaskService:
                     digest=fingerprint(payload),
                 )
             )
-            await event(c, t, "RUNNING", phase, checkpoint=cid)
+            flow = dict(t["workflow"])
+            pause = False
+            if phase == "planned" and "plan" in payload:
+                flow.setdefault("wait_us", 0)
+                plan = payload["plan"]
+                token = fingerprint(plan)
+                flow.update(plan=plan, plan_hash=token)
+                if flow.get("approval") and flow.get("approved") != token:
+                    now = (await c.execute(sa.select(clock()))).scalar_one()
+                    remaining = timedelta(minutes=30) - timedelta(microseconds=flow["wait_us"])
+                    flow.update(remaining_us=int((t["deadline"] - now).total_seconds() * 1000000))
+                    await event(
+                        c,
+                        t,
+                        "WAITING_APPROVAL",
+                        "approval_required",
+                        checkpoint=cid,
+                        workflow=flow,
+                        due=now,
+                        deadline=min(t["hard_deadline"], now + remaining),
+                    )
+                    pause = True
+            if not pause:
+                if "versions" in payload:
+                    flow.update(
+                        versions=payload["versions"], best=payload["best"], current=payload["best"]
+                    )
+                await event(c, t, "RUNNING", phase, checkpoint=cid, workflow=flow)
+        if pause:
+            raise Paused()
         lease.version = t["seq"]
         lease.checkpoint = cid
 
@@ -416,7 +524,11 @@ class TaskService:
             if (
                 fingerprint(payload) != cp["digest"]
                 or payload["revision"] != lease.revision
-                or payload["graph"] != "inventory-v1"
+                or payload["graph"] not in ("inventory-v1", "repair-v2")
+                or (
+                    payload.get("plan")
+                    and fingerprint(payload["plan"]) != t["workflow"].get("plan_hash")
+                )
             ):
                 raise ValueError("invalid checkpoint")
             return payload
@@ -470,6 +582,75 @@ class TaskService:
                 error=report.get("error"),
             )
 
+    async def approval(
+        self, tid: UUID, user: UUID, request: UUID, token: str, approve: bool, version: int
+    ) -> str:
+        async with self.db.begin() as c:
+            t = await locked(c, tid)
+            await authorize(c, t, user)
+            if await role(c, t["project_id"], user) != "Owner":
+                raise Problem(403, "FORBIDDEN", "仅 Owner 可审批")
+            now = (await c.execute(sa.select(clock()))).scalar_one()
+            flow = dict(t["workflow"])
+            if (
+                not t["allowed"]
+                or t["state"] != "WAITING_APPROVAL"
+                or now >= t["deadline"]
+                or version != flow["plan"]["version"]
+                or token != flow["plan_hash"]
+                or token != fingerprint(flow["plan"])
+            ):
+                raise Problem(409, "STALE_APPROVAL", "计划或审批状态已变化")
+            cp = await c.scalar(
+                sa.select(checkpoints.c.payload).where(
+                    checkpoints.c.id == t["checkpoint"], checkpoints.c.task_id == tid
+                )
+            )
+            if not cp or cp.get("plan") != flow["plan"]:
+                raise Problem(409, "STALE_APPROVAL", "计划与检查点不符")
+            flow["wait_us"] += int((now - t["due"]).total_seconds() * 1000000)
+            if not approve:
+                await event(
+                    c,
+                    t,
+                    "CANCELLED",
+                    "rejected",
+                    actor=user,
+                    request=request,
+                    error="APPROVAL_REJECTED",
+                    workflow=flow,
+                )
+            else:
+                flow.update(approved=token, approver=str(user))
+                await event(
+                    c,
+                    t,
+                    "QUEUED",
+                    "approved",
+                    actor=user,
+                    request=request,
+                    workflow=flow,
+                    generation=t["generation"] + 1,
+                    dispatch=True,
+                    due=now,
+                    deadline=min(
+                        t["hard_deadline"], now + timedelta(microseconds=flow["remaining_us"])
+                    ),
+                )
+            return str(t["state"])
+
+    async def workflow(self, lease: Lease, tool: Row | None = None) -> Row:
+        async with self.db.begin() as c:
+            t = await guard(c, lease)
+            flow: Row = t["workflow"]
+            flow.setdefault("tools", [])
+            if tool:
+                flow["tools"].append(tool)
+                await c.execute(
+                    tasks.update().where(tasks.c.id == lease.task).values(workflow=flow)
+                )
+            return flow
+
     async def cleaned(self, lease: Lease) -> None:
         async with self.db.begin() as c:
             t = await locked(c, lease.task)
@@ -494,11 +675,19 @@ class TaskService:
                 elif now >= t["deadline"]:
                     await event(c, t, "TIMED_OUT", "expired", error="TIMEOUT")
                 elif state == "RUNNING" and now >= t["lease"]:
-                    if t["attempt"] >= 3:
+                    flow = dict(t["workflow"])
+                    failures = flow.get("failures", t["attempt"] - 1) + 1
+                    flow["failures"] = failures
+                    if failures >= 3:
                         await event(c, t, "FAILED", "exhausted", error="LEASE_LOST")
                     else:
                         await event(
-                            c, t, "RETRY_WAIT", "lease_lost", due=now + seconds(2 ** t["attempt"])
+                            c,
+                            t,
+                            "RETRY_WAIT",
+                            "lease_lost",
+                            due=now + seconds(2**failures),
+                            workflow=flow,
                         )
                 elif state == "RETRY_WAIT" and now >= t["due"]:
                     await event(

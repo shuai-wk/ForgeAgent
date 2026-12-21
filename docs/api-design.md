@@ -1,4 +1,4 @@
-# 身份、项目、任务、代码检索和问答 API · D9～D30
+# 身份、项目、任务、代码检索和问答 API · D9～D36
 
 前缀 `/v1`，JSON。示例中的 ID 为占位符。完整字段和类型见本地 `/docs`。默认仅本机演示，不向公网开放。项目写操作在事务内先锁项目再重新检查成员。修改成员、归档和删除申请均递增 permission_version，同事务写审计。
 
@@ -91,3 +91,18 @@ data: {"task_id":"<uuid>","seq":6,"state":"RUNNING","phase":"verified","attempt"
 每会话至多一条在途，每用户至多两条在途、每分钟 20 条新回答。相同键和参数返回原 ID，异参冲突返回 409。疑似密钥返回 422。过滤为启发式，不应输入真实秘密。
 
 `GET /messages/{mid}/events` 以 answer 事件发送进度、引用、增量、用量、错误和 end。数据带 message_id、seq、kind、created_at、payload、version。任务与消息流均优先使用 Last-Event-ID，未提供时读取 after。越界或下一条已清理返回 410，重新读取快照。终态已读返回 204。心跳间隔约 15 秒，单次发送超时 10 秒。到期前约 30 秒发送 reauth 并关闭，页面共享刷新请求，失败回登录。每用户共享 3 个连接名额，全局 60 个。
+
+## 异步修复 · D36
+
+创建任务的请求新增可选 require_approval、source_message_id。来源必须是本人的完整库存回答、同项目同提交且有 cancel 引用。服务冻结消息 ID、引用和构建代次，模型输入仍仅使用登记内容。可选题目见[样本表](../eval/repair-cases.json)。以下路径以 /v1/tasks/{id} 开头。
+
+| 请求 | 行为 |
+|---|---|
+| POST /approval | Owner 传 version、plan_hash、approve，必须与等待中的计划及检查点一致。重复、过期或不匹配返回 409 |
+| GET /steps | 计划与受限工具元数据 |
+| GET /patches、GET /patches/{number} | 候选清单与单版累计 diff，含父编号、变更规模和失败摘要 |
+| GET /artifacts/patch、GET /artifacts/report | 仅成功任务可下载补丁。终态可下载报告，响应带长度、文件名和 X-Content-SHA256 |
+| POST /reverify | 仅已发布的成功任务可发起。绑定原补丁哈希，新任务有独立 ID 和报告 |
+| POST /rerun | 重新申请执行预算，保留父任务标识和审批选项 |
+
+两个派生接口均需 Idempotency-Key，返回 202 和 task_id。复用原任务及目标项目授权。Viewer 无权操作。任务详情中的 workflow 展示来源、审批、计划和工具记录，不直接暴露复测内部冻结副本。

@@ -1,0 +1,7 @@
+{
+  "action": "replace",
+  "file": "pagination.py",
+  "before": "        stop = len(items) - 1",
+  "after": "        stop = len(items)",
+  "intent": "修复非整页结果遗漏最后一条记录的问题。"
+}

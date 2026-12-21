@@ -54,7 +54,7 @@ async function chatPanel(project,job,version,current,show){
         card.append(button('查看修复草稿',async()=>{
           const d=await api(root+'/draft');
           if(!active()||!confirm([d.params.instruction,d.params.revision,d.params.test_profile,'仅运行已登记库存练习，离线回放，费用 0 美元。确认提交？'].join('\n')))return;
-          const task=await api(projects+'/'+project.id+'/tasks','POST',d.params,key);
+          const task=await api(projects+'/'+project.id+'/tasks','POST',{...d.params,source_message_id:d.source_message_id,require_approval:el('approval').checked},key);
           if(active()){await listJobs(version);await showJob(task.task_id,version)}
         }));
       }

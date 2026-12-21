@@ -79,10 +79,13 @@ button:disabled{opacity:.55;cursor:wait}
 </section>
 <div id="jobs" hidden>
 <h2>修复任务</h2>
-<p>{{ sample.instruction }}（离线回放）</p>
+<div id="repairOptions"><select id="repairCase" aria-label="修复练习"><option>库存取消</option><option>闰年日期</option><option>末页分页</option></select>
+<label><input style="width:auto" type="checkbox" id="approval">计划需 Owner 审批</label>
+<p id="requirement"></p></div>
 <button id="submitJob">提交库存修复</button>
 <button id="reloadJobs" class="soft">刷新列表</button>
 <div id="jobList"></div>
+<div class="row" id="jobActions"></div>
 <pre id="output" aria-live="polite"></pre>
 </div>
 </section></div></main>
@@ -142,10 +145,30 @@ const states={active:'进行中',archived:'已归档 · 只读',deleting:'删除
 {% include "chat.js" %}
 {% include "indexing.js" %}
 let generation=0;
-const sample={{ sample|tojson }};
+const cases={{ cases|tojson }};
+function selectCase(){
+  el('requirement').textContent=cases[el('repairCase').selectedIndex].instruction+'（离线回放）';
+  el('submitJob').textContent=el('repairCase').selectedIndex?'提交修复':'提交库存修复';
+}
+el('repairCase').onchange=selectCase;
+selectCase();
+const failureAdvice={
+  BASELINE_NOT_REPRODUCED:'基础版本没有出现登记的目标失败。请先核对提交和测试配置。',
+  APPROVAL_REJECTED:'Owner 已拒绝计划。确认需求后可重新提交。',
+  ACCEPTANCE_FAILED:'可见测试通过，但独立验收失败。请检查边界条件，未发布补丁。',
+  VERIFICATION_FAILED:'干净环境复测失败。请比较候选版本和回归清单。',
+  NO_PROGRESS:'模型重复了已失败的修改。请检查定位证据或调整需求。',
+  BUDGET_EXHAUSTED:'已达到预算上限。重新执行前请检查历史用量。',
+  PATCH_POLICY_DENIED:'补丁超出允许范围，请检查目标文件和上下文。',
+  TIMEOUT:'任务或审批已超时。请检查队列和审批时间。',
+  LEASE_LOST:'执行进程失联且重试用尽。请先检查 Worker 健康状态。',
+  MCP_EXIT:'工具进程退出。请检查运行环境和工具记录。',
+  MCP_TIMEOUT:'工具未按时响应。请先检查服务负载。'
+};
+let isOwner=false;
 let feed;
 function stopFeed(){
-  feed?.close();feed=null;el('output').textContent='';
+  feed?.close();feed=null;el('jobActions').replaceChildren();el('output').textContent='';
 }
 async function showJob(id,version){
   const path='/v1/tasks/'+id;
@@ -154,7 +177,37 @@ async function showJob(id,version){
   stopFeed();
   const out=el('output');
   out.textContent=job.state+' · '+id+'\n';
+  const actions=el('jobActions'),flow=job.workflow;
+  if(job.error)out.textContent+=(failureAdvice[job.error]||'执行未完成，请核对下方错误及工具记录。')+'\n';
+  if(flow.plan)out.textContent+=JSON.stringify(flow.plan,null,2)+'\n';
+  if(job.state==='WAITING_APPROVAL'&&isOwner){
+    for(const approve of [true,false])actions.append(button(approve?'批准计划':'拒绝计划',async()=>{
+      if(!confirm(approve?'批准上述计划并恢复执行？':'拒绝并结束本次修复？'))return;
+      await api(path+'/approval','POST',{approve,plan_hash:flow.plan_hash,version:flow.plan.version});
+      if(version===generation){await listJobs(version);await showJob(id,version)}
+    }));
+  }
   if(!job.can_cancel){
+    for(const kind of job.patch?['patch','report']:['report']){
+      const a=document.createElement('a');a.href=path+'/artifacts/'+kind;a.textContent=kind==='report'?'下载报告':'下载补丁';actions.append(a);
+    }
+    for(const mode of job.patch?['reverify','rerun']:['rerun']){
+      const key=crypto.randomUUID();
+      actions.append(button(mode==='reverify'?'独立复测':'重新修复',async()=>{
+        if(!confirm(mode==='reverify'?'使用同一补丁复测，不调用模型？':'使用新预算重新执行离线修复？'))return;
+        const next=await api(path+'/'+mode,'POST',undefined,key);
+        if(version===generation){await listJobs(version);await showJob(next.task_id,version)}
+      }));
+    }
+    actions.append(button('查看候选与工具记录',async()=>{
+      const patches=await api(path+'/patches'),steps=await api(path+'/steps');
+      if(version!==generation||!out.textContent.includes(id))return;
+      out.textContent+=JSON.stringify(steps,null,2);
+      for(const item of patches.items)actions.append(button('V'+item.number+' ← V'+item.parent,async()=>{
+        const v=await api(path+'/patches/'+item.number);
+        if(version===generation&&out.textContent.includes(id))out.textContent+='\n'+v.patch;
+      }));
+    }));
     out.textContent+=JSON.stringify(job.report||job.error,null,2)+'\n'+(job.patch||'');
     return;
   }
@@ -174,7 +227,7 @@ async function showJob(id,version){
     const data=JSON.parse(event.data);
     sessionStorage[cursor]=data.seq;
     out.textContent+=data.seq+' · '+data.state+' · '+data.phase+'\n';
-    if(['SUCCEEDED','FAILED','CANCELLED','TIMED_OUT'].includes(data.state)){
+    if(['SUCCEEDED','FAILED','CANCELLED','TIMED_OUT','WAITING_APPROVAL'].includes(data.state)&&data.seq>job.seq){
       stream.close();
       await listJobs(version);
       if(feed===stream)await showJob(id,version);
@@ -192,7 +245,7 @@ async function listJobs(version){
   el('jobList').replaceChildren(...jobs.map(job=>{
     const row=document.createElement('div');row.className='row';
     row.append(button(job.id.slice(0,8)+' · '+job.state+' · 第 '+job.attempt+' 次尝试',()=>showJob(job.id,version)));
-    if(['RUNNING','RETRY_WAIT','QUEUED'].includes(job.state)){
+    if(['RUNNING','RETRY_WAIT','QUEUED','WAITING_APPROVAL'].includes(job.state)){
       row.append(button('取消任务',async()=>{
         await api('/v1/tasks/'+job.id+'/cancel','POST');await listJobs(version);
       },'danger'));
@@ -225,12 +278,13 @@ async function render(id){
   if(project.role!=='Viewer'){
     el('jobs').hidden=false;
     const submit=el('submitJob');
-    submit.hidden=!project.permissions.repair;
+    isOwner=project.role==='Owner';
+    submit.hidden=el('repairOptions').hidden=!project.permissions.repair;
     let requestKey=crypto.randomUUID();
     submit.onclick=act(async()=>{
       submit.disabled=true;
       try{
-        const job=await api(url+'/tasks','POST',sample,requestKey);
+        const job=await api(url+'/tasks','POST',{...cases[el('repairCase').selectedIndex],require_approval:el('approval').checked},requestKey);
         requestKey=crypto.randomUUID();
         if(version!==generation)return;
         await listJobs(version);await showJob(job.task_id,version);

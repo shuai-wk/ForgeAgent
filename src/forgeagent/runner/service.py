@@ -15,10 +15,8 @@ from .contracts import RunRequest, check_grant
 from .protocol import Prepare, Receipt, SessionInfo, Stage
 from .verify import acceptance, visible
 from .workspace import (
+    PROFILES,
     ROOT,
-    SOURCE,
-    SPEC,
-    TEST,
     RunError,
     Tree,
     apply_patch,
@@ -33,13 +31,21 @@ def populate(folder: Path, tree: Tree, hidden: bool) -> None:
     folder.mkdir()
     folder.chmod(0o755)
     if hidden:
-        (folder / SOURCE).write_bytes(tree.source)
+        (folder / tree.filename).write_bytes(tree.source)
     else:
         tree.materialize(folder)
     harness = ROOT / "deploy/runner" / ("behavior.py" if hidden else "visible.py")
-    (folder / "harness.py").write_bytes(regular(harness))
-    expected = {SOURCE, "harness.py"} if hidden else {SOURCE, TEST, "harness.py"}
-    if {f.name for f in folder.iterdir()} != expected or regular(folder / SOURCE) != tree.source:
+    if hidden and tree.module != "inventory":
+        data = regular(harness.parent / (tree.module + ".py.txt"))
+        if digest(data) != PROFILES[tree.module]["behavior_sha256"]:
+            raise RunError("INPUT_DRIFT")
+    else:
+        data = regular(harness).replace(b"test_inventory.py", ("test_" + tree.filename).encode())
+    (folder / "harness.py").write_bytes(data)
+    expected = {tree.filename, "harness.py"} if hidden else {*tree.files, "harness.py"}
+    if {f.name for f in folder.iterdir()} != expected or regular(
+        folder / tree.filename
+    ) != tree.source:
         raise RunError("TREE_MISMATCH")
     if sys.platform == "linux":
         for name in expected:
@@ -49,7 +55,7 @@ def populate(folder: Path, tree: Tree, hidden: bool) -> None:
 class Session:
     def __init__(self, info: SessionInfo) -> None:
         self.info = info
-        self.base = baseline(info.normal)
+        self.base = baseline(info.normal, info.module)
         self.image = image_id()
         self.until = datetime.now(UTC) + timedelta(minutes=10)
         self.pending: tuple[RunRequest, Prepare] | None = None
@@ -59,7 +65,7 @@ class Session:
         self.tried: set[str] = set()
 
     def reconstruct(self, cmd: Prepare) -> Tree:
-        base = baseline(self.info.normal)
+        base = baseline(self.info.normal, self.info.module)
         if base != self.base or cmd.base_hash != base.hash:
             raise RunError("TREE_CONFLICT")
         if cmd.stage == "baseline":
@@ -90,9 +96,11 @@ class Session:
             task_id=self.info.task_id,
             attempt_no=self.info.attempt_no,
             operation_id=uuid4(),
-            revision=SPEC["normal_revision" if self.info.normal else "revision"],
+            revision=PROFILES[self.info.module][
+                "normal_revision" if self.info.normal else "revision"
+            ],
             workspace_hash=tree.hash,
-            test_profile_id=SPEC["test_profile_id"],
+            test_profile_id=PROFILES[self.info.module]["test_profile_id"],
             image=self.image,
             suite="baseline"
             if cmd.stage == "baseline"
@@ -138,9 +146,9 @@ class Session:
         if datetime.now(UTC) >= self.until:
             raise RunError("TASK_TIMEOUT")
         verdict = (
-            acceptance(code, data)
+            acceptance(code, data, tree.module)
             if hidden
-            else visible(code, data, baseline=cmd.stage == "baseline")
+            else visible(code, data, module=tree.module, baseline=cmd.stage == "baseline")
         )
         patch_hash = digest(cmd.patch.encode())
         if cmd.stage == "baseline" and verdict.result == "REPRODUCED":

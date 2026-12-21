@@ -1,0 +1,4 @@
+import json
+from pagination import page
+
+print(json.dumps([[x for n in range(1,7) for x in page(list(range(13)),n,size)] for size in (3,4,6,9)]))

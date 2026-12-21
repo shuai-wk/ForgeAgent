@@ -1,4 +1,4 @@
-# 数据库设计 · 0005
+# 数据库设计 · 0006
 
 [0004 迁移](../migrations/versions/0004_index.py) 启用 vector 扩展。repositories 以项目和目录标识唯一，repository_versions 以仓库和提交唯一，index_builds 以版本和代次唯一。index_batches 以构建和批次号唯一，编号 0 指协调器。code_files 在一个构建内路径唯一，code_chunks 的文件和批次通过复合外键限定到同一构建。embedding 为可空 vector(256)，只允许全部向量就绪后切换活动指针。详见[索引生命周期](rag-design.md)。
 
@@ -72,3 +72,7 @@ erDiagram
 ## 0005 · 私有问答
 
 [迁移](../migrations/versions/0005_chat.py) 新增 conversations、messages、message_events 和 stream_leases。会话外键固定 index_builds，项目沿版本和仓库派生。消息用会话内 position 排序，复合外键禁止跨会话引用父问题和重试来源。部分唯一索引限制同会话在途数、同回答终态数。助手消息的 due 列兼作持久投递记录，消息、幂等记录、预算、排队事件在同一事务提交。每次追加锁定消息并同步更新快照和事件。连接租约在数据库内统一计数，过期可回收。升级和回退见[部署说明](deployment.md)。
+
+## 0006 · 修复计划和审批
+
+[迁移](../migrations/versions/0006_agent.py) 扩展 tasks.state 约束并增加 workflow JSON 列。旧任务默认空对象，保留原检查点与报告。受控样本规模小，计划、候选、审批等待时间和工具摘要随任务行在短事务内更新。仅保存有限个候选，不适合大型仓库的差异归档。执行前备份，降级前结束所有 WAITING_APPROVAL 任务并导出新字段，仍有等待任务时数据库拒绝降级。

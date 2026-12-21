@@ -9,7 +9,7 @@ from pydantic import BaseModel, ValidationError
 
 from .contracts import RunRequest
 from .protocol import Prepare, Receipt, SessionInfo, Stage
-from .workspace import ROOT, SPEC, RunError, Tree, apply_patch, baseline, digest
+from .workspace import PROFILES, ROOT, RunError, Tree, apply_patch, baseline, digest
 
 
 class Runner:
@@ -49,9 +49,11 @@ class Runner:
                         or grant.attempt_no != self.info.attempt_no
                         or grant.project_id != self.info.project_id
                         or grant.workspace_hash != tree.hash
-                        or grant.test_profile_id != SPEC["test_profile_id"]
+                        or grant.test_profile_id != PROFILES[self.info.module]["test_profile_id"]
                         or grant.revision
-                        != SPEC["normal_revision" if self.info.normal else "revision"]
+                        != PROFILES[self.info.module][
+                            "normal_revision" if self.info.normal else "revision"
+                        ]
                     ):
                         raise RunError("RUNNER_GRANT_INVALID")
                     if self.consume:
@@ -90,7 +92,7 @@ async def runner(info: SessionInfo) -> AsyncIterator[Runner]:
         "LANG",
     }
     env = {k: v for k, v in os.environ.items() if k.upper() in allowed}
-    base = await asyncio.to_thread(baseline, info.normal)
+    base = await asyncio.to_thread(baseline, info.normal, info.module)
     process = await asyncio.create_subprocess_exec(
         sys.executable,
         "-I",

@@ -1,4 +1,4 @@
-"""Inventory v1 only. Never interpret diff paths as host paths."""
+"""Only registered synthetic snapshots. Never interpret diff paths as host paths."""
 
 import json
 import re
@@ -39,10 +39,19 @@ def check_dir(folder: Path) -> None:
 class Tree:
     source: bytes
     tests: bytes
+    module: str = "inventory"
+
+    def __post_init__(self) -> None:
+        if self.module not in ("inventory", "pagination", "dates"):
+            raise RunError("UNSAFE_TREE")
+
+    @property
+    def filename(self) -> str:
+        return self.module + ".py"
 
     @property
     def files(self) -> dict[str, bytes]:
-        return {SOURCE: self.source, TEST: self.tests}
+        return {self.filename: self.source, "test_" + self.filename: self.tests}
 
     @property
     def hash(self) -> str:
@@ -66,28 +75,40 @@ class Tree:
         if parent:
             header += f"parent {parent}\n"
         ident = "ForgeAgent <fixtures@example.invalid> 946684800 +0000"
-        message = "normal control" if parent else "inventory baseline"
+        message = "normal control" if parent else f"{self.module} baseline"
         return obj(
             b"commit", f"{header}author {ident}\ncommitter {ident}\n\n{message}\n".encode()
         ).hex()
 
     @classmethod
-    def load(cls, folder: Path) -> "Tree":
+    def load(cls, folder: Path, module: str = "inventory") -> "Tree":
         check_dir(folder)
-        if {p.name for p in folder.iterdir()} != {SOURCE, TEST}:
+        if module not in ("inventory", "dates", "pagination"):
             raise RunError("UNSAFE_TREE")
-        return cls(regular(folder / SOURCE), regular(folder / TEST))
+        name = module + ".py"
+        if {p.name for p in folder.iterdir()} != {name, "test_" + name}:
+            raise RunError("UNSAFE_TREE")
+        return cls(regular(folder / name), regular(folder / ("test_" + name)), module)
 
     def materialize(self, folder: Path) -> None:
         check_dir(folder)
         for name, content in self.files.items():
             with (folder / name).open("xb") as f:
                 f.write(content)
-        if Tree.load(folder) != self:
+        if Tree.load(folder, self.module) != self:
             raise RunError("TREE_MISMATCH")
 
 
-def baseline(normal: bool = False) -> Tree:
+def baseline(normal: bool = False, module: str = "inventory") -> Tree:
+    if module != "inventory":
+        if normal or module not in ("dates", "pagination"):
+            raise RunError("UNREGISTERED")
+        folder = CASE.parent / module
+        check_dir(folder)
+        tree = Tree.load(folder / "repo", module)
+        if tree.commit() != PROFILES[module]["revision"]:
+            raise RunError("REVISION_MISMATCH")
+        return tree
     check_dir(CASE)
     base = Tree.load(CASE / "repo")
     if base.commit() != SPEC["revision"] or SPEC["allowed_files"] != [SOURCE]:
@@ -110,11 +131,11 @@ def apply_patch(base: Tree, patch: str, expected: str) -> Tree:
     if not patch or len(patch.encode()) > LIMIT or "\0" in patch or "\r" in patch:
         raise denied
     lines = patch.removesuffix("\n").split("\n")
-    if lines[0] == f"diff --git a/{SOURCE} b/{SOURCE}":
+    if lines[0] == f"diff --git a/{base.filename} b/{base.filename}":
         lines.pop(0)
         if lines and re.fullmatch(r"index [a-f0-9]{7,40}\.\.[a-f0-9]{7,40}(?: 100644)?", lines[0]):
             lines.pop(0)
-    if lines[:2] != [f"--- a/{SOURCE}", f"+++ b/{SOURCE}"]:
+    if lines[:2] != [f"--- a/{base.filename}", f"+++ b/{base.filename}"]:
         raise denied
     old = base.source.decode().splitlines(keepends=True)
     new: list[str] = []
@@ -152,3 +173,16 @@ def apply_patch(base: Tree, patch: str, expected: str) -> Tree:
     if not source.strip() or source == base.source or len(source) > 2 * LIMIT:
         raise denied
     return replace(base, source=source)
+
+
+PROFILES = {
+    name: json.loads(regular(CASE.parent / name / "manifest.json"))
+    for name in ("inventory", "dates", "pagination")
+}
+
+
+def module_for(revision: str) -> str:
+    for name, spec in PROFILES.items():
+        if revision == spec["revision"] or revision == spec.get("normal_revision"):
+            return name
+    raise RunError("UNREGISTERED")

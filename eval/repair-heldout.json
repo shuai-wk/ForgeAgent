@@ -2,73 +2,151 @@
   {
     "id": "csv-escaped-quotes",
     "split": "heldout",
-    "status": "registered",
+    "status": "frozen",
     "repository": "csv-reader",
     "defect_family": "quoted-field-escape",
     "target": "test_reader.py::test_escaped_quote",
-    "acceptance": "连续双引号按字段内引号处理，保留引号内逗号与空字段。"
+    "acceptance": "连续双引号按字段内引号处理，保留引号内逗号与空字段。",
+    "files": {
+      "subject_reader.py": "def parse(line):\n    return [part.strip('\"') for part in line.split(',')]\n",
+      "test_reader.py": "from subject_reader import parse\n\n\ndef test_escaped_quote():\n    assert parse('a,\"b\"\"c\"') == ['a','b\"c']\n\n\ndef test_control():\n    assert parse('a,b') == ['a','b']\n"
+    },
+    "private_assertion": "parse('\"a,b\",,\"q\"\"x\"') == ['a,b','','q\"x']",
+    "sha256": "b20cb3cb4d4fdfd015c8a99bffdd152fbd4cefc2f454e632e02375bf334be948"
   },
   {
     "id": "graph-shared-child",
     "split": "heldout",
-    "status": "registered",
+    "status": "frozen",
     "repository": "build-order",
     "defect_family": "dag-cycle-detection",
     "target": "test_build.py::test_shared_prerequisite",
-    "acceptance": "菱形依赖不误报环，共享依赖仅调度一次，真实环仍需报错。"
+    "acceptance": "菱形依赖不误报环，共享依赖仅调度一次，真实环仍需报错。",
+    "files": {
+      "subject_build.py": "def order(graph, root):\n    result = []\n    seen = set()\n    def visit(key):\n        if key in seen:\n            raise ValueError(\"cycle\")\n        seen.add(key)\n        for dep in graph.get(key, []):\n            visit(dep)\n        result.append(key)\n    visit(root)\n    return result\n",
+      "test_build.py": "from subject_build import order\n\n\ndef test_shared_prerequisite():\n    assert order({'z':['x','y'],'x':['t'],'y':['t']},'z') == ['t','x','y','z']\n\n\ndef test_control():\n    assert order({'a':['b']},'a') == ['b','a']\n"
+    },
+    "private_assertion": "order({'a':['x','x']},'a') == ['x','a']",
+    "sha256": "f94a77674f3bad41cbe364dd9758468015e1ca6fc98e7c2ae5a3f50fa2170153"
   },
   {
     "id": "utf8-stream-boundary",
     "split": "heldout",
-    "status": "registered",
+    "status": "frozen",
     "repository": "stream-reader",
     "defect_family": "incremental-unicode-decoding",
     "target": "test_stream.py::test_split_codepoint",
-    "acceptance": "合法多字节字符跨分块时完整解码，截断输入在结束时报告错误。"
+    "acceptance": "合法多字节字符跨分块时完整解码，截断输入在结束时报告错误。",
+    "files": {
+      "subject_stream.py": "def decode(parts):\n    return ''.join(part.decode('utf-8') for part in parts)\n",
+      "test_stream.py": "from subject_stream import decode\n\n\ndef test_split_codepoint():\n    assert decode([b'\\xc2',b'\\xa9']) == '©'\n\n\ndef test_control():\n    assert decode([b'ok']) == 'ok'\n"
+    },
+    "private_assertion": "decode([b'\\xe4', b'\\xb8', b'\\xad']) == '中'",
+    "sha256": "7fe239e41d452a715fe5a5e3dbd56ff4932fb6c85d85154586798699e7f7b153"
   },
   {
     "id": "interval-adjacency",
     "split": "heldout",
-    "status": "registered",
+    "status": "frozen",
     "repository": "slot-calendar",
     "defect_family": "half-open-interval-overlap",
     "target": "test_calendar.py::test_back_to_back",
-    "acceptance": "半开区间仅端点相接时允许预约，分离、包含和真实重叠均正确判定。"
+    "acceptance": "半开区间仅端点相接时允许预约，分离、包含和真实重叠均正确判定。",
+    "files": {
+      "subject_calendar.py": "def overlaps(a,b):\n    return max(a[0],b[0]) <= min(a[1],b[1])\n",
+      "test_calendar.py": "from subject_calendar import overlaps\n\n\ndef test_back_to_back():\n    assert not overlaps((2,4),(4,6))\n\n\ndef test_control():\n    assert overlaps((1,5),(2,3))\n"
+    },
+    "private_assertion": "not overlaps((5,7),(1,5)) and overlaps((1,4),(3,9))",
+    "sha256": "3864d0db6595e1e1f3ccfc066878b7f36f465dfa6e6015993d9f6531e1140eed"
   },
   {
     "id": "decimal-tax-tie",
     "split": "heldout",
-    "status": "registered",
+    "status": "frozen",
     "repository": "invoice-total",
     "defect_family": "decimal-rounding-policy",
     "target": "test_invoice.py::test_half_cent",
-    "acceptance": "按单行十进制四舍五入到分，校验半分边界和负数冲销。"
+    "acceptance": "按单行十进制四舍五入到分，校验半分边界和负数冲销。",
+    "files": {
+      "subject_invoice.py": "from decimal import Decimal\n\ndef cents(value):\n    return str(Decimal(value).quantize(Decimal('0.01')))\n",
+      "test_invoice.py": "from subject_invoice import cents\n\n\ndef test_half_cent():\n    assert cents('1.005') == '1.01'\n\n\ndef test_control():\n    assert cents('0.991') == '0.99'\n"
+    },
+    "private_assertion": "cents('-2.025') == '-2.03'",
+    "sha256": "e7e38b8ef558baea7b4ce50cdc75131e8e412f3b453aa3d13631d4f9a7682205"
   },
   {
     "id": "cache-read-recency",
     "split": "heldout",
-    "status": "registered",
+    "status": "frozen",
     "repository": "bounded-cache",
     "defect_family": "lru-access-order",
     "target": "test_cache.py::test_read_refreshes_age",
-    "acceptance": "命中读取刷新淘汰顺序，未命中不改变顺序，容量上限保持不变。"
+    "acceptance": "命中读取刷新淘汰顺序，未命中不改变顺序，容量上限保持不变。",
+    "files": {
+      "subject_cache.py": "def keys(ops, capacity):\n    entries = {}\n    for op,key in ops:\n        if op == 'read':\n            continue\n        entries[key] = True\n        if len(entries)>capacity:\n            entries.pop(next(iter(entries)))\n    return list(entries)\n",
+      "test_cache.py": "from subject_cache import keys\n\n\ndef test_read_refreshes_age():\n    assert keys([('write','a'),('write','b'),('read','a'),('write','c')],2)==['a','c']\n\n\ndef test_control():\n    assert keys([('write','a')],1)==['a']\n"
+    },
+    "private_assertion": "keys([('write','b'),('write','c'),('read','x'),('write','d')],2)==['c','d']",
+    "sha256": "ec8ae7c1c5bdcfbaf963cabb8ad0069bd1bc4d71f45ca4560234a59606b69c09"
   },
   {
     "id": "timezone-fold",
     "split": "heldout",
-    "status": "registered",
+    "status": "frozen",
     "repository": "walltime",
     "defect_family": "dst-fold",
     "target": "test_zone.py::test_fall_back",
-    "acceptance": "夏令时回拨的两个同名时刻按 UTC 顺序排列，保留两条记录。"
+    "acceptance": "夏令时回拨的两个同名时刻按 UTC 顺序排列，保留两条记录。",
+    "files": {
+      "subject_zone.py": "from datetime import datetime\n\ndef sort_times(stamps):\n    return sorted(stamps,key=lambda s:datetime.fromisoformat(s).replace(tzinfo=None))\n",
+      "test_zone.py": "from subject_zone import sort_times\n\n\ndef test_fall_back():\n    assert sort_times(['2024-11-03T01:30-05:00','2024-11-03T01:30-04:00'])[0].endswith('-04:00')\n\n\ndef test_control():\n    assert sort_times([])==[]\n"
+    },
+    "private_assertion": "sort_times(['2024-11-03T01:05-05:00','2024-11-03T01:50-04:00'])==['2024-11-03T01:50-04:00','2024-11-03T01:05-05:00']",
+    "sha256": "f57fed595fdd7fbb24eaccce33610dcac9b1c39f88823aa570039f542cc76f38"
   },
   {
     "id": "path-prefix",
     "split": "heldout",
-    "status": "registered",
+    "status": "frozen",
     "repository": "archive-tree",
     "defect_family": "component-prefix",
     "target": "test_tree.py::test_sibling_prefix",
-    "acceptance": "按完整路径分量列子节点，不把名字前缀相同的兄弟目录计入。"
+    "acceptance": "按完整路径分量列子节点，不把名字前缀相同的兄弟目录计入。",
+    "files": {
+      "subject_tree.py": "def children(paths, root):\n    return [p for p in paths if p.startswith(root)]\n",
+      "test_tree.py": "from subject_tree import children\n\n\ndef test_sibling_prefix():\n    assert children(['ab/x','a/x'],'a')==['a/x']\n\n\ndef test_control():\n    assert children(['foo/x'],'bar')==[]\n"
+    },
+    "private_assertion": "children(['b','b/c/d','bb/c'],'b')==['b/c/d']",
+    "sha256": "24693e12007ae7e1bea8f8d25e3f1c601e378b48c0a94dcd59e7c13ffa4e64e2"
+  },
+  {
+    "id": "group-collisions",
+    "repository": "record-grouper",
+    "defect_family": "stable-multimap",
+    "target": "test_group.py::test_repeat",
+    "acceptance": "按键稳定聚合全部值，保留重复项及顺序。",
+    "split": "heldout",
+    "status": "frozen",
+    "files": {
+      "subject_group.py": "def group(rows):\n    result = {}\n    for key, value in rows:\n        result[key] = [value]\n    return result\n",
+      "test_group.py": "from subject_group import group\n\n\ndef test_repeat():\n    assert group([('x',1),('x',2)])=={'x':[1,2]}\n\n\ndef test_control():\n    assert group([])=={}\n"
+    },
+    "private_assertion": "group([('a',1),('b',0),('a',1)])=={'a':[1,1],'b':[0]}",
+    "sha256": "b87bfab93caa00e4e9e7f7334fd19f8993159efcd91caf5ce5bca21ff92b7d81"
+  },
+  {
+    "id": "even-median",
+    "repository": "sample-stats",
+    "defect_family": "even-order-statistic",
+    "target": "test_stats.py::test_even",
+    "acceptance": "非空偶数样本返回中间两数均值，奇数样本返回中位项。",
+    "split": "heldout",
+    "status": "frozen",
+    "files": {
+      "subject_stats.py": "def median(values):\n    data = sorted(values)\n    return data[len(data)//2]\n",
+      "test_stats.py": "from subject_stats import median\n\n\ndef test_even():\n    assert median([2,4])==3\n\n\ndef test_control():\n    assert median([3,2,1])==2\n"
+    },
+    "private_assertion": "median([-4,0,-1,2])==-0.5",
+    "sha256": "f4b1dd1eb7abe92f72a78fa02b12075cec728ceceee539af8b0250f004c65106"
   }
 ]
