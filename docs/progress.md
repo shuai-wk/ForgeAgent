@@ -1,5 +1,11 @@
 # ForgeAgent 开发与验收记录
 
+## README 复现检查
+
+2026-12-21 · 基于 427efc1。使用现有 Python 3.12 环境、缓存依赖与已构建的 Runner 镜像，在 Windows 上启动一次性 PostgreSQL、Redis、RabbitMQ 和本地工作台。用 Edge 注册演示账号、导入库存快照、打开回答引用、确认草稿、批准计划并查看成功补丁。工作台[问答](assets/chat.png)、[等待审批](assets/approval.png)与[修复成功](assets/jobs.png)截图均来自这次离线演示。演示栈已清理。
+
+单测 81 项通过。独立 CLI 回放返回 SUCCEEDED，正常对照返回 BASELINE_NOT_REPRODUCED 且模型调用为 0。已检查 README 的本地链接、图片、锚点及 PowerShell 和 Bash 命令块语法。本次未从全新机器安装、未实跑 Linux 部署、未重新调用外部模型。下方阶段 6 记录保留原始评测范围。
+
 ## 阶段 6 · D31～D36
 
 2026-12-21 · 基于 9730a7f 的本地工作树。[启动与复算](../README.md) · [Agent 设计](agent-design.md) · [API](api-design.md) · [状态与恢复](task-state-machine.md)
