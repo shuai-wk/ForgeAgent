@@ -65,7 +65,7 @@ def publish(mid: UUID, tid: UUID, generation: int, route: str = "repair") -> Non
         connection.ensure_connection(max_retries=0)
         channel = connection.channel()
         dead(channel).declare()
-        target = route if route in ("embed", "index") else "repair"
+        target = route if route in ("embed", "index", "chat") else "repair"
         queues[target](channel).declare()
         returned = []
 
@@ -75,7 +75,7 @@ def publish(mid: UUID, tid: UUID, generation: int, route: str = "repair") -> Non
         producer = Producer(channel, exchange, on_return=failed)
         msg = app.amqp.create_task_message(
             str(mid),
-            "forgeagent.build" if target != "repair" else "forgeagent.repair",
+            "forgeagent.build" if target in ("embed", "index") else f"forgeagent.{target}",
             args=(str(tid), generation),
         )
         producer.publish(
@@ -155,3 +155,33 @@ def build(*args: Any, **kwargs: Any) -> None:
 
 
 app.task(name="forgeagent.build", typing=False)(build)
+
+
+async def chat_one(mid: UUID) -> None:
+    from forgeagent.qa.worker import consume as answer
+
+    db = create_async_engine(
+        test_database_url(), hide_parameters=True, pool_size=1, max_overflow=0, pool_timeout=3
+    )
+    try:
+        await answer(db, mid)
+    finally:
+        await db.dispose()
+
+
+def chat(*args: Any, **kwargs: Any) -> None:
+    if (
+        kwargs
+        or len(args) != 2
+        or not isinstance(args[0], str)
+        or type(args[1]) is not int
+        or args[1] != 1
+    ):
+        raise Reject("INVALID_ENVELOPE", requeue=False)
+    try:
+        asyncio.run(chat_one(UUID(args[0])))
+    except Exception:
+        raise Reject("CHAT_INTERRUPTED", requeue=False) from None
+
+
+app.task(name="forgeagent.chat", typing=False)(chat)

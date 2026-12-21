@@ -7,8 +7,7 @@ from typing import Annotated
 from uuid import UUID
 
 import sqlalchemy as sa
-from fastapi import APIRouter, Header, Request
-from fastapi.responses import StreamingResponse
+from fastapi import APIRouter, Header, Query, Request, Response
 from pydantic import Field
 from redis.exceptions import RedisError
 
@@ -18,6 +17,7 @@ from forgeagent.tasks.service import FINAL, Row, TaskService, authorize
 from .auth import Actor, Input, check_session
 from .common import Problem, missing, resources
 from .projects import Size, authorized, page
+from .streams import check_offset, connect
 
 router = APIRouter(prefix="/v1")
 
@@ -130,15 +130,19 @@ async def cancel(request: Request, who: Actor, tid: UUID) -> Row:
 
 @router.get("/tasks/{tid}/events")
 async def stream(
-    request: Request, who: Actor, tid: UUID, last_event_id: Annotated[int, Header(ge=0)] = 0
-) -> StreamingResponse:
+    request: Request,
+    who: Actor,
+    tid: UUID,
+    last_event_id: Annotated[int | None, Header(ge=0)] = None,
+    after: Annotated[int, Query(ge=0)] = 0,
+) -> Response:
+    offset = after if last_event_id is None else last_event_id
     t = await read(request, who, tid)
-    if last_event_id > t["seq"]:
-        raise Problem(410, "INVALID_OFFSET", "请重新读取任务详情")
+    await check_offset(request, events, "task_id", tid, offset, t["seq"])
     r = resources(request)
 
     async def generate() -> AsyncIterator[str]:
-        cursor = last_event_id
+        cursor = offset
         heartbeat = monotonic()
         channel = r.cache.client.pubsub()
         subscribed = False
@@ -177,6 +181,7 @@ async def stream(
                     continue
                 if row["state"] in FINAL:
                     return
+                yield ""
                 if monotonic() - heartbeat >= 15:
                     yield ": heartbeat\n\n"
                     heartbeat = monotonic()
@@ -192,6 +197,4 @@ async def stream(
             with suppress(RedisError):
                 await channel.aclose()
 
-    return StreamingResponse(
-        generate(), media_type="text/event-stream", headers={"X-Accel-Buffering": "no"}
-    )
+    return await connect(request, who, generate(), offset == t["seq"] and t["state"] in FINAL)

@@ -6,9 +6,9 @@ from sqlalchemy.dialects.postgresql.base import ischema_names
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from forgeagent.db.chat import metadata
 from forgeagent.db.config import test_database_url
 from forgeagent.db.indexes import Vector
-from forgeagent.db.schema import metadata
 
 ischema_names["vector"] = Vector
 

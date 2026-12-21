@@ -14,9 +14,16 @@ from .schema import budgets, calls, projects
 
 
 class PostgresLedger:
-    def __init__(self, engine: AsyncEngine, lease: Lease | None = None) -> None:
+    def __init__(
+        self,
+        engine: AsyncEngine,
+        lease: Lease | None = None,
+        *,
+        offline_message: UUID | None = None,
+    ) -> None:
         self.engine = engine
         self.lease = lease
+        self.offline_message = offline_message
 
     async def reserve(self, entry: Reservation) -> None:
         c = calls.c
@@ -64,6 +71,24 @@ class PostgresLedger:
                 .mappings()
                 .one_or_none()
             )
+            if self.offline_message:
+                from .chat import messages
+
+                if (
+                    entry.task_id != self.offline_message
+                    or entry.provider != "replay"
+                    or entry.reserved_cost
+                    or not await conn.scalar(
+                        sa.select(messages.c.id)
+                        .where(
+                            messages.c.id == entry.task_id,
+                            messages.c.status == "GENERATING",
+                            messages.c.deadline > sa.func.clock_timestamp(),
+                        )
+                        .with_for_update()
+                    )
+                ):
+                    raise GatewayError("CHAT_INACTIVE")
             if project is None or task is None:
                 raise GatewayError("MISSING_BUDGET")
             if self.lease:
@@ -78,7 +103,7 @@ class PostgresLedger:
                 (project, totals),
                 (task, totals.where(c.task_id == entry.task_id)),
             ):
-                if self.lease and limit is project:
+                if (self.lease or self.offline_message) and limit is project:
                     # Local scripted replay consumes only the task's non-billable budget.
                     continue
                 count, tokens, cost = (await conn.execute(query)).one()

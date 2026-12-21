@@ -1,4 +1,4 @@
-# 数据库设计 · 0004
+# 数据库设计 · 0005
 
 [0004 迁移](../migrations/versions/0004_index.py) 启用 vector 扩展。repositories 以项目和目录标识唯一，repository_versions 以仓库和提交唯一，index_builds 以版本和代次唯一。index_batches 以构建和批次号唯一，编号 0 指协调器。code_files 在一个构建内路径唯一，code_chunks 的文件和批次通过复合外键限定到同一构建。embedding 为可空 vector(256)，只允许全部向量就绪后切换活动指针。详见[索引生命周期](rag-design.md)。
 
@@ -68,3 +68,7 @@ erDiagram
 4. 本阶段按调用记录聚合，后续数据量增长后再评估累计表。pgvector 镜像已固定，向量扩展与代码索引在 0004 接入。
 
 空库、回退和再升级见 [验收记录](progress.md)。降级 base 会删除全部业务表，仅在无持久数据的测试库演练。
+
+## 0005 · 私有问答
+
+[迁移](../migrations/versions/0005_chat.py) 新增 conversations、messages、message_events 和 stream_leases。会话外键固定 index_builds，项目沿版本和仓库派生。消息用会话内 position 排序，复合外键禁止跨会话引用父问题和重试来源。部分唯一索引限制同会话在途数、同回答终态数。助手消息的 due 列兼作持久投递记录，消息、幂等记录、预算、排队事件在同一事务提交。每次追加锁定消息并同步更新快照和事件。连接租约在数据库内统一计数，过期可回收。升级和回退见[部署说明](deployment.md)。

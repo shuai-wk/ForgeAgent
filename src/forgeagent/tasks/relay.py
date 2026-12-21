@@ -10,8 +10,10 @@ from redis.asyncio import Redis
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
+from forgeagent.db.chat import messages
 from forgeagent.db.config import test_database_url
 from forgeagent.db.schema import outbox
+from forgeagent.qa.service import expire
 
 from .broker import Unroutable, publish
 from .service import TaskService, clock, seconds
@@ -55,6 +57,32 @@ async def pump(db: AsyncEngine, redis: Redis) -> bool:
         else:
             stmt = stmt.values(sent=clock(), error=None)
         await c.execute(stmt)
+    return True
+
+
+async def dispatch_chat(db: AsyncEngine) -> bool:
+    async with db.begin() as c:
+        mid = await c.scalar(
+            sa.select(messages.c.id)
+            .where(
+                messages.c.status == "QUEUED",
+                messages.c.due <= clock(),
+                messages.c.deadline > clock(),
+            )
+            .order_by(messages.c.due)
+            .limit(1)
+            .with_for_update(skip_locked=True)
+        )
+        if not mid:
+            return False
+        await c.execute(
+            messages.update().where(messages.c.id == mid).values(due=clock() + seconds(30))
+        )
+    try:
+        await asyncio.to_thread(publish, uuid4(), mid, 1, "chat")
+    except Exception:
+        # Unknown confirmation: the pending row becomes eligible again after its lease.
+        return False
     return True
 
 
@@ -115,10 +143,12 @@ async def run(mode: str) -> None:
             try:
                 if mode == "scan":
                     await TaskService(engine).scan()
+                    await expire(engine)
                     await asyncio.sleep(5)
                 else:
                     dispatched = await dispatch_index(engine)
-                    if not await pump(engine, redis) and not dispatched:
+                    chat_sent = await dispatch_chat(engine)
+                    if not await pump(engine, redis) and not dispatched and not chat_sent:
                         await asyncio.sleep(0.25)
             except (SQLAlchemyError, OSError):
                 await asyncio.sleep(2)

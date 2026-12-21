@@ -1,5 +1,6 @@
 let indexTimer, indexView=0;
 async function indexes(project,version,wanted){
+  resetChat();
   const view=++indexView;
   const current=()=>version===generation&&view===indexView;
   clearTimeout(indexTimer);
@@ -72,6 +73,8 @@ async function indexes(project,version,wanted){
     code.focus();
   }
   el('tree').replaceChildren(...tree.items.sort((a,b)=>a.path.localeCompare(b.path)).map(f=>button(f.path,()=>show(f))));
+  await chatPanel(project,job,version,current,show);
+  if(!current())return;
   el('search').onsubmit=act(async()=>{
     const data=await api(base+'/search','POST',{version_id:job.version_id,generation:job.generation,question:el('question').value});
     if(!current())return;

@@ -54,7 +54,7 @@ def main() -> None:
             "(SELECT count(*) FROM pg_tables WHERE schemaname='public')",
         )
         for action in (
-            ("upgrade", "0003"),
+            ("upgrade", "0004"),
             ("upgrade", "head"),
             ("current",),
             ("downgrade", "base"),

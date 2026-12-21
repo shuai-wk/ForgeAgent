@@ -52,5 +52,23 @@
     "defect_family": "lru-access-order",
     "target": "test_cache.py::test_read_refreshes_age",
     "acceptance": "命中读取刷新淘汰顺序，未命中不改变顺序，容量上限保持不变。"
+  },
+  {
+    "id": "timezone-fold",
+    "split": "heldout",
+    "status": "registered",
+    "repository": "walltime",
+    "defect_family": "dst-fold",
+    "target": "test_zone.py::test_fall_back",
+    "acceptance": "夏令时回拨的两个同名时刻按 UTC 顺序排列，保留两条记录。"
+  },
+  {
+    "id": "path-prefix",
+    "split": "heldout",
+    "status": "registered",
+    "repository": "archive-tree",
+    "defect_family": "component-prefix",
+    "target": "test_tree.py::test_sibling_prefix",
+    "acceptance": "按完整路径分量列子节点，不把名字前缀相同的兄弟目录计入。"
   }
 ]

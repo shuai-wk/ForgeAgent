@@ -1,7 +1,7 @@
 """Local FastAPI server. Liveness never depends on credentials."""
 
 import os
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from uuid import uuid4
@@ -15,12 +15,14 @@ from redis.asyncio.retry import Retry
 from redis.backoff import NoBackoff
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import create_async_engine
+from starlette.datastructures import MutableHeaders
 from starlette.exceptions import HTTPException
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from forgeagent.db.config import test_database_url
 from forgeagent.runner.workspace import SPEC
 
-from . import auth, indexes, projects, tasks
+from . import auth, chat, indexes, projects, tasks
 from .common import Cache, Problem, Resources
 
 
@@ -29,7 +31,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     key = os.environ["FORGEAGENT_JWT_SECRET"]
     if len(key.encode()) < 32:
         raise ValueError("JWT signing key must be at least 32 bytes")
-    db = create_async_engine(test_database_url(), hide_parameters=True)
+    db = create_async_engine(
+        test_database_url(), hide_parameters=True, pool_size=5, max_overflow=0, pool_timeout=3
+    )
     redis = Redis(
         host="127.0.0.1",
         port=int(os.getenv("FORGEAGENT_REDIS_PORT", "56379")),
@@ -57,22 +61,44 @@ app.include_router(auth.router)
 app.include_router(projects.router)
 app.include_router(tasks.router)
 app.include_router(indexes.router)
+app.include_router(chat.router)
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
 
 
-@app.middleware("http")
-async def context(
-    request: Request, call_next: Callable[[Request], Awaitable[Response]]
-) -> Response:
-    request.state.request_id = uuid4()
-    try:
-        response = await call_next(request)
-    except (SQLAlchemyError, OSError):
-        response = await handle(request, Problem(503, "DEPENDENCY", "服务暂时不可用"))
-    response.headers["X-Request-ID"] = str(request.state.request_id)
-    response.headers["Cache-Control"] = "no-store"
-    response.headers["X-Frame-Options"] = "DENY"
-    return response
+class Context:
+    """Wrap ASGI directly so timeouts measure writes to the client."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        request = Request(scope)
+        request.state.request_id = uuid4()
+        started = False
+
+        async def respond(message: Message) -> None:
+            nonlocal started
+            if message["type"] == "http.response.start":
+                started = True
+                headers = MutableHeaders(scope=message)
+                headers["X-Request-ID"] = str(request.state.request_id)
+                headers["Cache-Control"] = "no-store"
+                headers["X-Frame-Options"] = "DENY"
+            await send(message)
+
+        try:
+            await self.app(scope, receive, respond)
+        except (SQLAlchemyError, OSError):
+            if started:
+                raise
+            response = await handle(request, Problem(503, "DEPENDENCY", "服务暂时不可用"))
+            await response(scope, receive, respond)
+
+
+app.add_middleware(Context)
 
 
 @app.exception_handler(Problem)

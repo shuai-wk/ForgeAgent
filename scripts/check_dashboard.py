@@ -62,6 +62,22 @@ def main() -> None:
                     page.locator("#search button").click()
                     page.locator("#hits button").filter(has_text="Parcel.units").first.click()
                     expect(page.locator("#code")).to_contain_text("INVALID_WEIGHT")
+                    page.locator("#prompt").fill("Parcel.units 如何计重？")
+                    page.locator("#ask button").click()
+                    expect(page.locator("#dialogue")).to_contain_text("COMPLETE", timeout=45000)
+                    page.locator("#prompt").fill("那零克呢？")
+                    page.locator("#ask button").click()
+                    expect(page.locator("#dialogue p").last).to_contain_text(
+                        "COMPLETE", timeout=45000
+                    )
+                    expect(page.locator("#dialogue pre").nth(1)).to_contain_text(
+                        "INVALID_WEIGHT", timeout=45000
+                    )
+                    page.locator("#dialogue button").last.click()
+                    expect(page.locator("#code")).to_contain_text("INVALID_WEIGHT")
+                    page.reload()
+                    expect(page.locator("#dialogue pre")).to_have_count(2, timeout=15000)
+                    print("Chat follow-up, citation and reload passed", flush=True)
                     page.locator("#rebuild").click()
                     expect(page.locator("#history option:checked")).to_contain_text(
                         "第 2 代 · 当前", timeout=60000

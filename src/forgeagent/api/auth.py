@@ -86,6 +86,7 @@ async def current(request: Request) -> Identity:
         identity = Identity(UUID(data["sub"]), UUID(data["sid"]), browser)
     except (jwt.InvalidTokenError, ValueError, TypeError, AttributeError):
         raise unauthorized() from None
+    request.state.access_exp = int(data["exp"])
     await check_session(r, identity)
     if browser and request.method not in ("GET", "HEAD"):
         verify_browser(request, r, identity.session)

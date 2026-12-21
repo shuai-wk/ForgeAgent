@@ -1,4 +1,4 @@
-# 身份、项目、任务和代码检索 API · D9～D25
+# 身份、项目、任务、代码检索和问答 API · D9～D30
 
 前缀 `/v1`，JSON。示例中的 ID 为占位符。完整字段和类型见本地 `/docs`。默认仅本机演示，不向公网开放。项目写操作在事务内先锁项目再重新检查成员。修改成员、归档和删除申请均递增 permission_version，同事务写审计。
 
@@ -72,3 +72,22 @@ data: {"task_id":"<uuid>","seq":6,"state":"RUNNING","phase":"verified","attempt"
 | POST /projects/{pid}/search | 发送 `{"version_id":"<vid>","generation":1,"question":"Parcel.units","top_k":5}`。question 最长 512 字符，top_k 为 1～20，默认 5。无可用活动索引时返回 409 |
 
 搜索响应包含 version_id、generation、revision、mode、elapsed_ms 和 items。命中项包含 file_id、path、symbol、first_line、last_line、first_column、text、syntax、imports、score、ranks 与 related。ranks 按命中通道返回从 1 起的名次。mode 为 hybrid 或 lexical_only。需要稳定引用时始终传回原版本、代次和文件 ID，不能通过当前指针猜测旧引用。
+
+## 个人会话与事件 · D26～D30
+
+以下接口统一以 `/v1` 开头。项目成员含 Viewer 均可提问，只有会话本人且仍为项目成员才能读取。跨账号、跨项目、撤权后均返回 404。归档停止写入。
+
+| 方法和路径 | 行为 |
+|---|---|
+| POST /projects/{pid}/conversations | version_id 必填，generation 默认该版本当前发布代次，title 可选。返回固定构建及提交 |
+| GET /projects/{pid}/conversations | 当前成员的私有会话，分页 |
+| GET /conversations/{cid}/messages | 依 position 正序返回消息和 thread，支持 limit 和签名 cursor |
+| POST /conversations/{cid}/messages | question 为 1～512 字符，要求 Idempotency-Key，返回 202 和 message_id |
+| GET /messages/{mid} | 助手回答快照，含 seq、正文、引用、上下文选择和用量 |
+| POST /messages/{mid}/cancel | 显式停止，已提交正文保留 |
+| POST /messages/{mid}/retry | 仅 INCOMPLETE，要求新幂等键，新回答关联原问题和旧回答 |
+| GET /messages/{mid}/draft | 限有修复权限且引用库存 cancel 的完整回答。只返回登记参数、来源和引用，确认后页面另行提交固定任务 |
+
+每会话至多一条在途，每用户至多两条在途、每分钟 20 条新回答。相同键和参数返回原 ID，异参冲突返回 409。疑似密钥返回 422。过滤为启发式，不应输入真实秘密。
+
+`GET /messages/{mid}/events` 以 answer 事件发送进度、引用、增量、用量、错误和 end。数据带 message_id、seq、kind、created_at、payload、version。任务与消息流均优先使用 Last-Event-ID，未提供时读取 after。越界或下一条已清理返回 410，重新读取快照。终态已读返回 204。心跳间隔约 15 秒，单次发送超时 10 秒。到期前约 30 秒发送 reauth 并关闭，页面共享刷新请求，失败回登录。每用户共享 3 个连接名额，全局 60 个。

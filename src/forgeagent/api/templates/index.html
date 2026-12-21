@@ -30,6 +30,14 @@ span,h1{overflow-wrap:anywhere}#note{color:#982417}#actions{margin-top:22px}#mem
 #hits button,#tree button{font-size:14px;text-align:left;overflow-wrap:anywhere}
 #hits p{font-size:13px;margin:4px 0 10px}
 #indexState{margin:12px 0;font-size:14px}
+#chat{margin-top:20px;background:#f8fbfa;padding:18px}
+#chat select{max-width:100%;flex:1}
+#dialogue strong{font-size:16px;letter-spacing:0;overflow-wrap:anywhere}
+#dialogue pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}
+#dialogue article{padding:12px 0}
+#dialogue p,#binding{font-size:13px;margin-bottom:8px}
+#dialogue button{font-size:14px;overflow-wrap:anywhere}
+button:disabled{opacity:.55;cursor:wait}
 </style>
 <header><strong><b>◈</b> ForgeAgent</strong><button id="logout" hidden>退出登录</button></header>
 <main>
@@ -62,6 +70,13 @@ span,h1{overflow-wrap:anywhere}#note{color:#982417}#actions{margin-top:22px}#mem
 <div id="hits"></div>
 <pre id="code" tabindex="0"></pre>
 </div></div>
+<section id="chat" hidden>
+<h2>代码问答 <small>· 离线回放</small></h2>
+<p id="binding"></p>
+<div class="row"><select id="threads" aria-label="个人会话"></select><button class="soft" id="newChat">新会话</button></div>
+<div id="dialogue" aria-live="polite"></div>
+<form id="ask"><input id="prompt" aria-label="提问" placeholder="询问当前版本的代码，请勿输入密钥" maxlength="512" required><button>提问</button></form>
+</section>
 <div id="jobs" hidden>
 <h2>修复任务</h2>
 <p>{{ sample.instruction }}（离线回放）</p>
@@ -75,6 +90,7 @@ span,h1{overflow-wrap:anywhere}#note{color:#982417}#actions{margin-top:22px}#mem
 const el=id=>document.getElementById(id), projects='/v1/projects', auth='/v1/auth/';
 let selected='', refreshing;
 function signedIn(ok){
+  if(!ok){++generation;resetChat();stopFeed()}
   el('login').hidden=ok;
   el('board').hidden=el('logout').hidden=!ok;
 }
@@ -93,8 +109,8 @@ async function api(path,method='GET',body,key,retry=true){
   const res=await fetch(path,{method,headers,body:JSON.stringify(body)});
   const data=await res.json();
   if(res.status===401 && retry && sessionStorage.csrf && !path.startsWith(auth+'login')){
-    refreshing??=api(auth+'refresh','POST',undefined,null,false).finally(()=>refreshing=null);
-    await refreshing;
+    await renewSession();
+
     return api(path,method,body,key,false);
   }
   if(!res.ok){
@@ -123,6 +139,7 @@ function button(text,fn,style='soft'){
   node.textContent=text;node.onclick=act(fn);node.className=style;return node;
 }
 const states={active:'进行中',archived:'已归档 · 只读',deleting:'删除申请已受理 · 等待清理'};
+{% include "chat.js" %}
 {% include "indexing.js" %}
 let generation=0;
 const sample={{ sample|tojson }};
@@ -141,10 +158,21 @@ async function showJob(id,version){
     out.textContent+=JSON.stringify(job.report||job.error,null,2)+'\n'+(job.patch||'');
     return;
   }
-  const stream=feed=new EventSource(path+'/events');
+  const cursor='seq:'+id;
+  const stream=feed=new EventSource(path+'/events?after='+(Number(sessionStorage[cursor])||0));
+  stream.addEventListener('reauth',()=>resume(true));
+  async function resume(renew){
+    if(feed!==stream)return;
+    stream.close();
+    try{
+      if(renew)await renewSession();
+      if(feed===stream)await showJob(id,version);
+    }catch(e){out.textContent=e.message}
+  }
   stream.addEventListener('task',act(async event=>{
     if(feed!==stream)return;
     const data=JSON.parse(event.data);
+    sessionStorage[cursor]=data.seq;
     out.textContent+=data.seq+' · '+data.state+' · '+data.phase+'\n';
     if(['SUCCEEDED','FAILED','CANCELLED','TIMED_OUT'].includes(data.state)){
       stream.close();
@@ -154,7 +182,8 @@ async function showJob(id,version){
   }));
   stream.onerror=()=>{
     if(feed!==stream)return;
-    stream.close();out.textContent='连接已断开，请刷新列表后重新查看。';
+    stream.close();sessionStorage.removeItem(cursor);
+    setTimeout(()=>resume(false),2500);
   };
 }
 async function listJobs(version){
@@ -173,7 +202,7 @@ async function listJobs(version){
 }
 async function render(id){
   const version=++generation;
-  el('indexPanel').hidden=true;clearTimeout(indexTimer);
+  resetChat();el('indexPanel').hidden=true;clearTimeout(indexTimer);
   stopFeed();el('jobs').hidden=true;el('jobList').replaceChildren();
   const items=await all(projects);
   if(version!==generation)return;

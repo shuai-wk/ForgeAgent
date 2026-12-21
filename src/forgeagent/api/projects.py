@@ -9,6 +9,7 @@ from pydantic import Field
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from forgeagent.db.schema import audit, members, projects, records, users
+from forgeagent.qa.service import revoke as revoke_chat
 from forgeagent.tasks.service import revoke
 
 from .auth import Actor, Input, digest
@@ -96,6 +97,8 @@ async def page(
     scope: str,
     cursor: str | None,
     limit: int,
+    *,
+    position: bool = False,
 ) -> Row:
     def sign(value: str) -> str:
         return hmac.digest(
@@ -106,7 +109,7 @@ async def page(
         value, _, signature = cursor.partition(".")
         if not hmac.compare_digest(sign(value).encode(), signature.encode()):
             raise Problem(400, "INVALID_CURSOR", "分页游标无效")
-        query = query.where(column > UUID(value))
+        query = query.where(column > (int(value) if position else UUID(value)))
     rows = [
         dict(row)
         for row in (await conn.execute(query.order_by(column).limit(limit + 1))).mappings()
@@ -114,7 +117,7 @@ async def page(
     more = len(rows) > limit
     next_cursor = None
     if more:
-        last = str(rows[limit - 1]["id"])
+        last = str(rows[limit - 1]["position" if position else "id"])
         next_cursor = last + "." + sign(last)
     return dict(items=rows[:limit], has_more=more, next_cursor=next_cursor)
 
@@ -177,6 +180,7 @@ async def change(request: Request, who: Actor, pid: UUID, body: Change) -> Row:
         await conn.execute(projects.update().where(projects.c.id == pid).values(**values))
         if body.archive:
             await revoke(conn, pid, None, who.user, request.state.request_id)
+            await revoke_chat(conn, pid, None)
         await log(conn, request, who.user, pid, "archive" if body.archive else "rename", pid)
         return await access(conn, pid, who.user)
 
@@ -212,6 +216,7 @@ async def delete(
             .values(status="deleting", permission_version=projects.c.permission_version + 1)
         )
         await revoke(conn, pid, None, who.user, request.state.request_id)
+        await revoke_chat(conn, pid, None)
         await log(conn, request, who.user, pid, "delete_requested", task)
         return {"cleanup_id": task, "status": "pending"}
 
@@ -304,6 +309,8 @@ async def mutate(
             .where(projects.c.id == pid)
             .values(permission_version=projects.c.permission_version + 1)
         )
+        if old and role is None:
+            await revoke_chat(conn, pid, uid)
         if old and role in (None, "Viewer"):
             await revoke(conn, pid, uid, who.user, request.state.request_id)
         await log(conn, request, who.user, pid, f"member:{old}:{role}", uid)

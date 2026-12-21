@@ -32,7 +32,15 @@ def services(*, api: bool) -> Iterator[list[subprocess.Popen[bytes]]]:
                 "-l",
                 "WARNING",
             ]
-            for queue, n in (("repair", 1), ("repair", 2), ("index", 1), ("embed", 1), ("embed", 2))
+            for queue, n in (
+                ("repair", 1),
+                ("repair", 2),
+                ("index", 1),
+                ("embed", 1),
+                ("embed", 2),
+                ("chat", 1),
+                ("chat", 2),
+            )
         ],
         [
             "uvicorn",
