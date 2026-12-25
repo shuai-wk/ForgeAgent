@@ -13,6 +13,7 @@ from redis.exceptions import RedisError
 
 from forgeagent.db.schema import calls, events, tasks
 from forgeagent.runner.workspace import PROFILES, digest, module_for
+from forgeagent.tasks import storage
 from forgeagent.tasks.service import FINAL, Row, TaskService, authorize
 
 from .auth import Actor, Input, check_session
@@ -49,6 +50,40 @@ async def create(
         request.state.request_id,
     )
     return {"task_id": tid}
+
+
+@router.get("/projects/{pid}/metrics")
+async def metrics(request: Request, who: Actor, pid: UUID) -> Row:
+    project = await authorized(request, who, pid)
+    if project["role"] != "Owner":
+        raise Problem(403, "FORBIDDEN", "仅负责人可查看运行指标")
+    async with resources(request).db.connect() as c:
+        states = await c.execute(
+            sa.select(tasks.c.state, sa.func.count())
+            .where(tasks.c.project_id == pid)
+            .group_by(tasks.c.state)
+        )
+        phases = await c.execute(
+            sa.select(events.c.phase, sa.func.count())
+            .join(tasks, events.c.task_id == tasks.c.id)
+            .where(
+                tasks.c.project_id == pid,
+                events.c.phase.in_(
+                    ("lease_lost", "fallback", "cleanup_pending", "approval_revoked", "expired")
+                ),
+            )
+            .group_by(events.c.phase)
+        )
+        unknown = await c.scalar(
+            sa.select(sa.func.count())
+            .select_from(calls)
+            .filter_by(project_id=pid, status="UNKNOWN")
+        )
+        return dict(
+            states={k: n for k, n in states},
+            recovery={k: n for k, n in phases},
+            unknown_calls=unknown,
+        )
 
 
 @router.get("/projects/{pid}/tasks")
@@ -103,12 +138,22 @@ async def read(request: Request, who: Actor, tid: UUID) -> Row:
         if not t:
             raise missing()
         await authorize(c, dict(t), who.user)
-        return dict(t)
+        expired = await c.scalar(
+            sa.select(
+                events.c.created_at + sa.text("interval '7 days'") <= sa.func.clock_timestamp()
+            ).where(events.c.task_id == tid, events.c.seq == t["seq"])
+        )
+        result = dict(t, expired=expired)
+    return result
 
 
 @router.get("/tasks/{tid}")
 async def detail(request: Request, who: Actor, tid: UUID) -> Row:
     t = await read(request, who, tid)
+    if t["expired"] and t["state"] in FINAL:
+        t.update(patch=None, report=None)
+    else:
+        await storage.check(t)
     async with resources(request).db.connect() as c:
         count = await c.scalar(
             sa.select(sa.func.count()).select_from(calls).where(calls.c.task_id == tid)
@@ -134,7 +179,9 @@ async def detail(request: Request, who: Actor, tid: UUID) -> Row:
     } | {
         "calls": count,
         "can_cancel": t["state"] not in FINAL,
-        "workflow": {k: v for k, v in t["workflow"].items() if k not in ("frozen", "versions")},
+        "workflow": {
+            k: v for k, v in t["workflow"].items() if k not in ("frozen", "versions", "object")
+        },
     }
 
 
@@ -255,6 +302,7 @@ async def versions(request: Request, who: Actor, tid: UUID) -> Row:
 @router.get("/tasks/{tid}/patches/{number}")
 async def candidate(request: Request, who: Actor, tid: UUID, number: int) -> Row:
     t = await read(request, who, tid)
+    await storage.check(t)
     for item in t["workflow"].get("versions", []):
         if item["number"] == number:
             return dict(item)
@@ -268,6 +316,7 @@ async def download(
     t = await read(request, who, tid)
     if t["state"] not in FINAL:
         raise missing()
+    await storage.check(t)
     if kind == "patch":
         if t["state"] != "SUCCEEDED":
             raise missing()

@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from forgeagent.db.schema import audit, members, projects, records, users
 from forgeagent.qa.service import revoke as revoke_chat
-from forgeagent.tasks.service import revoke
+from forgeagent.tasks.service import revoke, revoke_approver
 
 from .auth import Actor, Input, digest
 from .common import Problem, Resources, missing, resources
@@ -309,6 +309,8 @@ async def mutate(
             .where(projects.c.id == pid)
             .values(permission_version=projects.c.permission_version + 1)
         )
+        if old == "Owner" and role != "Owner":
+            await revoke_approver(conn, pid, uid, who.user, request.state.request_id)
         if old and role is None:
             await revoke_chat(conn, pid, uid)
         if old and role in (None, "Viewer"):

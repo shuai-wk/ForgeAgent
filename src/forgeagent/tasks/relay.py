@@ -16,6 +16,7 @@ from forgeagent.db.schema import outbox
 from forgeagent.qa.service import expire
 
 from .broker import Unroutable, publish
+from .maintenance import maintain
 from .service import TaskService, clock, seconds
 
 
@@ -131,6 +132,16 @@ async def dispatch_index(db: AsyncEngine) -> bool:
     return True
 
 
+async def maintenance_loop(engine: AsyncEngine, redis: Redis) -> None:
+    while True:
+        try:
+            await maintain(engine, redis)
+        except (SQLAlchemyError, OSError):
+            await asyncio.sleep(2)
+        else:
+            await asyncio.sleep(30)
+
+
 async def run(mode: str) -> None:
     engine = create_async_engine(
         test_database_url(), hide_parameters=True, pool_size=2, max_overflow=0, pool_timeout=3
@@ -138,6 +149,7 @@ async def run(mode: str) -> None:
     redis = Redis(
         host="127.0.0.1", port=int(os.getenv("FORGEAGENT_REDIS_PORT", "56379")), socket_timeout=1
     )
+    cleanup = asyncio.create_task(maintenance_loop(engine, redis)) if mode == "scan" else None
     try:
         while True:
             try:
@@ -153,6 +165,9 @@ async def run(mode: str) -> None:
             except (SQLAlchemyError, OSError):
                 await asyncio.sleep(2)
     finally:
+        if cleanup:
+            cleanup.cancel()
+            await asyncio.gather(cleanup, return_exceptions=True)
         await redis.aclose()
         await engine.dispose()
 

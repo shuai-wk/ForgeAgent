@@ -1,5 +1,15 @@
 # ForgeAgent 开发与验收记录
 
+## 阶段 7 · D37～D42
+
+2026-12-22 · 基于 85f3d5d 工作树。Windows、Python 3.12.16、Docker Desktop、PostgreSQL 16.16 与 pgvector 0.8.7。[T01～T32 与故障复盘](phase7.md) · [恢复协议](task-state-machine.md) · [新增集成测试](../tests/integration/test_recovery.py)
+
+- D37～D38　损坏回退、过期拒读、模拟磁盘满、事务回滚后回收、退避取消、审批失权和清理超时通过。[20 次竞态](evidence/phase7/races.json) 使用合成回执，取消 17 次、成功 3 次，数据库每次只留一个终态。
+- D39～D40　[15 次专用进程终止](evidence/phase7/recovery.json) 各有一个成功终态，重领 19.053～23.311 秒。容器栈停启后仍有 15 条成功任务。5 个 API 连接占满后提交与读取返回 503，独立续约成功，释放后借出数为 0。模拟供应商 429 后单探测通过。
+- D41～D42　项目归档、清理进程提交前终止后重入、缓存清理、审批、双用户并发、事件流失权、三题回放和分页独立复测通过。正常对照返回 BASELINE_NOT_REPRODUCED。专用库通过 0005 → 0006、退至 base、空库重建和 Alembic check。pg_dump 恢复到新库后任务清单一致。另跑 Broker 故障、死信与双 Worker 的 30 个短任务，领取 30 次。
+- 离线 uv lock --check、冻结同步（保留额外工具）、Ruff 检查和格式、严格 mypy、单测 82、集成 40、隔离 11 通过。单测和隔离测试同名模块需分开运行。各专项演练独立运行，最后一次集成回归包含新增的跨项目 SSE 用例。
+- 未调用真实模型，未重跑浏览器、整机重启、跨进程共享熔断、完整灾备或全量保留题。未测项不计通过，暂不宣称 P0-B 全量放行。
+
 ## README 复现检查
 
 2026-12-21 · 基于 427efc1。使用现有 Python 3.12 环境、缓存依赖与已构建的 Runner 镜像，在 Windows 上启动一次性 PostgreSQL、Redis、RabbitMQ 和本地工作台。用 Edge 注册演示账号、导入库存快照、打开回答引用、确认草稿、批准计划并查看成功补丁。工作台[问答](assets/chat.png)、[等待审批](assets/approval.png)与[修复成功](assets/jobs.png)截图均来自这次离线演示。演示栈已清理。

@@ -1,0 +1,17 @@
+services:
+  db:
+    tmpfs: !reset []
+    volumes:
+      - recovery:/var/lib/postgresql/data
+  redis:
+    tmpfs: !reset []
+    volumes:
+      - cache:/data
+  broker:
+    hostname: recovery
+    volumes:
+      - messages:/var/lib/rabbitmq
+volumes:
+  recovery:
+  cache:
+  messages:

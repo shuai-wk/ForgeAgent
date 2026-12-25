@@ -1,4 +1,5 @@
 import asyncio
+from threading import Lock
 from time import monotonic
 from uuid import uuid4
 
@@ -15,6 +16,40 @@ from .contracts import (
     Reservation,
     Usage,
 )
+
+
+class Circuit:
+    """Share across gateways using the same provider in this worker process."""
+
+    def __init__(self) -> None:
+        self.lock = Lock()
+        self.failures = 0
+        self.until = 0.0
+        self.epoch = 0
+
+    def enter(self) -> int:
+        with self.lock:
+            if self.until:
+                if monotonic() < self.until:
+                    raise GatewayError("CIRCUIT_OPEN")
+                self.until = float("inf")
+            return self.epoch
+
+    def leave(self, epoch: int, failure: bool | None) -> None:
+        with self.lock:
+            if epoch != self.epoch:
+                return
+            if failure is False:
+                self.failures = 0
+                self.until = 0
+            elif failure:
+                self.failures += 1
+            if self.failures >= 5:
+                self.epoch += 1
+                self.until = monotonic() + 30
+
+
+_circuits: dict[str, Circuit] = {}
 
 
 class Gateway:
@@ -38,6 +73,9 @@ class Gateway:
         self.ledger = ledger
         self.grant = grant
         self.retries = retries
+        self.circuit = (
+            _circuits.setdefault(profile.provider, Circuit()) if adapter.external else Circuit()
+        )
         self.slots = asyncio.Semaphore(2)
 
     def _authorize(self, request: ChatRequest) -> None:
@@ -77,7 +115,7 @@ class Gateway:
                 for attempt in range(1, self.retries + 2):
                     try:
                         async with self.slots:
-                            return await self._send(request, schema, inputs, attempt)
+                            return await self._send(request, schema, inputs, attempt, until)
                     except GatewayError as exc:
                         if str(exc) != "TRANSIENT" or attempt > self.retries:
                             raise
@@ -87,7 +125,7 @@ class Gateway:
         raise AssertionError("unreachable")
 
     async def _send[T: BaseModel](
-        self, request: ChatRequest, schema: type[T], inputs: int, attempt: int
+        self, request: ChatRequest, schema: type[T], inputs: int, attempt: int, until: float
     ) -> T:
         p = self.profile
         self.adapter.check_ready()
@@ -106,7 +144,27 @@ class Gateway:
             reserved_output=p.max_output,
             reserved_cost=p.cost(inputs, p.max_output),
         )
-        await self.ledger.reserve(entry)
+        epoch = self.circuit.enter()
+        failure: bool | None = None
+        try:
+            await self.ledger.reserve(entry)
+            try:
+                result = await self._generate(request, p, entry, inputs, schema)
+            except GatewayError as e:
+                failure = str(e) in ("TRANSIENT", "TIMEOUT")
+                raise
+            except asyncio.CancelledError:
+                if asyncio.current_task() and (asyncio.get_running_loop().time() >= until):
+                    failure = True
+                raise
+            failure = False
+            return result
+        finally:
+            self.circuit.leave(epoch, failure)
+
+    async def _generate[T: BaseModel](
+        self, request: ChatRequest, p: Profile, entry: Reservation, inputs: int, schema: type[T]
+    ) -> T:
         start = monotonic()
         usage: Usage | None = None
         error = None

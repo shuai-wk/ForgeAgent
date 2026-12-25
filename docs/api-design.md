@@ -106,3 +106,7 @@ data: {"task_id":"<uuid>","seq":6,"state":"RUNNING","phase":"verified","attempt"
 | POST /rerun | 重新申请执行预算，保留父任务标识和审批选项 |
 
 两个派生接口均需 Idempotency-Key，返回 202 和 task_id。复用原任务及目标项目授权。Viewer 无权操作。任务详情中的 workflow 展示来源、审批、计划和工具记录，不直接暴露复测内部冻结副本。
+
+## 阶段 7 · 运行指标和产物
+
+Owner 调用 `GET /v1/projects/{pid}/metrics` 获取 states、recovery 和 unknown_calls。按当前项目聚合，不提供提示、模型原文、文件名或本地路径。成员权限不足返回 403，非成员返回 404。终态产物过期返回 410，任务详情仍可读但隐藏正文；本地卷内容不匹配返回 409，缺失或不可用返回 503。删除中的任务拒绝读取。清理完成后项目成员关系移除，原请求不能重新访问。

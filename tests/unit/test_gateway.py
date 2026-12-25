@@ -199,3 +199,46 @@ async def test_retry_limit_is_per_logical_call():
         await Gateway(adapter, PROFILE, spy, grant=GRANT).complete(REQUEST, Answer)
     assert [r.attempt for r in spy.entries] == [1, 2, 3]
     assert all(receipt[2] is None for receipt in spy.receipts)
+
+
+async def test_breaker_single_probe(monkeypatch):
+    from forgeagent.llm import gateway
+
+    monkeypatch.setattr(gateway, "_circuits", {})
+    now = 100.0
+    monkeypatch.setattr(gateway, "monotonic", lambda: now)
+    started, release = asyncio.Event(), asyncio.Event()
+    spy = Spy()
+
+    async def respond(request):
+        if len(spy.entries) <= 5:
+            return httpx.Response(429)
+        started.set()
+        await release.wait()
+        return httpx.Response(200, json=BODY)
+
+    def route():
+        return Gateway(
+            OpenAICompatible(ORIGIN, httpx.MockTransport(respond)),
+            PROFILE,
+            spy,
+            grant=GRANT,
+            retries=0,
+        )
+
+    for _ in range(5):
+        with pytest.raises(GatewayError, match="TRANSIENT"):
+            await route().complete(REQUEST, Answer)
+    now += 29
+    with pytest.raises(GatewayError, match="CIRCUIT_OPEN"):
+        await route().complete(REQUEST, Answer)
+    assert len(spy.entries) == 5
+    now += 1
+    probe = asyncio.create_task(route().complete(REQUEST, Answer))
+    await asyncio.wait_for(started.wait(), 1)
+    with pytest.raises(GatewayError, match="CIRCUIT_OPEN"):
+        await route().complete(REQUEST, Answer)
+    release.set()
+    assert (await probe).count == 2
+    assert (await route().complete(REQUEST, Answer)).count == 2
+    assert len(spy.entries) == len(spy.receipts) == 7

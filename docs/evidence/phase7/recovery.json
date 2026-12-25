@@ -1,0 +1,217 @@
+[
+  {
+    "point": "disk",
+    "expired": 19.806,
+    "claimed": 23.053,
+    "empty_by": 23.049,
+    "ends": [
+      "SUCCEEDED"
+    ],
+    "runs": [],
+    "error": null
+  },
+  {
+    "point": "tool",
+    "expired": 18.85,
+    "claimed": 21.668,
+    "empty_by": 21.652,
+    "ends": [
+      "SUCCEEDED"
+    ],
+    "runs": [
+      "baseline",
+      "candidate",
+      "verify",
+      "acceptance"
+    ],
+    "error": null
+  },
+  {
+    "point": "claim",
+    "expired": 19.96,
+    "claimed": 22.758,
+    "empty_by": 22.755,
+    "ends": [
+      "SUCCEEDED"
+    ],
+    "runs": [
+      "baseline",
+      "candidate",
+      "verify",
+      "acceptance"
+    ],
+    "error": null
+  },
+  {
+    "point": "disk",
+    "expired": 15.767,
+    "claimed": 19.288,
+    "empty_by": 19.284,
+    "ends": [
+      "SUCCEEDED"
+    ],
+    "runs": [],
+    "error": null
+  },
+  {
+    "point": "tool",
+    "expired": 18.77,
+    "claimed": 21.566,
+    "empty_by": 21.562,
+    "ends": [
+      "SUCCEEDED"
+    ],
+    "runs": [
+      "baseline",
+      "candidate",
+      "verify",
+      "acceptance"
+    ],
+    "error": null
+  },
+  {
+    "point": "claim",
+    "expired": 19.976,
+    "claimed": 23.258,
+    "empty_by": 23.254,
+    "ends": [
+      "SUCCEEDED"
+    ],
+    "runs": [
+      "baseline",
+      "candidate",
+      "verify",
+      "acceptance"
+    ],
+    "error": null
+  },
+  {
+    "point": "disk",
+    "expired": 15.689,
+    "claimed": 19.205,
+    "empty_by": 19.203,
+    "ends": [
+      "SUCCEEDED"
+    ],
+    "runs": [],
+    "error": null
+  },
+  {
+    "point": "tool",
+    "expired": 18.876,
+    "claimed": 21.688,
+    "empty_by": 21.686,
+    "ends": [
+      "SUCCEEDED"
+    ],
+    "runs": [
+      "baseline",
+      "candidate",
+      "verify",
+      "acceptance"
+    ],
+    "error": null
+  },
+  {
+    "point": "claim",
+    "expired": 19.979,
+    "claimed": 22.771,
+    "empty_by": 22.772,
+    "ends": [
+      "SUCCEEDED"
+    ],
+    "runs": [
+      "baseline",
+      "candidate",
+      "verify",
+      "acceptance"
+    ],
+    "error": null
+  },
+  {
+    "point": "disk",
+    "expired": 18.979,
+    "claimed": 22.604,
+    "empty_by": 22.602,
+    "ends": [
+      "SUCCEEDED"
+    ],
+    "runs": [],
+    "error": null
+  },
+  {
+    "point": "tool",
+    "expired": 18.537,
+    "claimed": 21.532,
+    "empty_by": 21.529,
+    "ends": [
+      "SUCCEEDED"
+    ],
+    "runs": [
+      "baseline",
+      "candidate",
+      "verify",
+      "acceptance"
+    ],
+    "error": null
+  },
+  {
+    "point": "claim",
+    "expired": 19.926,
+    "claimed": 22.567,
+    "empty_by": 22.565,
+    "ends": [
+      "SUCCEEDED"
+    ],
+    "runs": [
+      "baseline",
+      "candidate",
+      "verify",
+      "acceptance"
+    ],
+    "error": null
+  },
+  {
+    "point": "disk",
+    "expired": 15.597,
+    "claimed": 19.053,
+    "empty_by": 19.052,
+    "ends": [
+      "SUCCEEDED"
+    ],
+    "runs": [],
+    "error": null
+  },
+  {
+    "point": "tool",
+    "expired": 18.792,
+    "claimed": 21.27,
+    "empty_by": 21.266,
+    "ends": [
+      "SUCCEEDED"
+    ],
+    "runs": [
+      "baseline",
+      "candidate",
+      "verify",
+      "acceptance"
+    ],
+    "error": null
+  },
+  {
+    "point": "claim",
+    "expired": 19.98,
+    "claimed": 23.311,
+    "empty_by": 23.311,
+    "ends": [
+      "SUCCEEDED"
+    ],
+    "runs": [
+      "baseline",
+      "candidate",
+      "verify",
+      "acceptance"
+    ],
+    "error": null
+  }
+]

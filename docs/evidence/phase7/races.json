@@ -1,0 +1,142 @@
+[
+  {
+    "n": 1,
+    "cancel": "SUCCEEDED",
+    "final": "SUCCEEDED",
+    "artifacts": 1,
+    "ends": 1
+  },
+  {
+    "n": 2,
+    "cancel": "CANCELLING",
+    "final": "CANCELLED",
+    "artifacts": 0,
+    "ends": 1
+  },
+  {
+    "n": 3,
+    "cancel": "SUCCEEDED",
+    "final": "SUCCEEDED",
+    "artifacts": 1,
+    "ends": 1
+  },
+  {
+    "n": 4,
+    "cancel": "CANCELLING",
+    "final": "CANCELLED",
+    "artifacts": 0,
+    "ends": 1
+  },
+  {
+    "n": 5,
+    "cancel": "CANCELLING",
+    "final": "CANCELLED",
+    "artifacts": 0,
+    "ends": 1
+  },
+  {
+    "n": 6,
+    "cancel": "CANCELLING",
+    "final": "CANCELLED",
+    "artifacts": 0,
+    "ends": 1
+  },
+  {
+    "n": 7,
+    "cancel": "CANCELLING",
+    "final": "CANCELLED",
+    "artifacts": 0,
+    "ends": 1
+  },
+  {
+    "n": 8,
+    "cancel": "CANCELLING",
+    "final": "CANCELLED",
+    "artifacts": 0,
+    "ends": 1
+  },
+  {
+    "n": 9,
+    "cancel": "CANCELLING",
+    "final": "CANCELLED",
+    "artifacts": 0,
+    "ends": 1
+  },
+  {
+    "n": 10,
+    "cancel": "CANCELLING",
+    "final": "CANCELLED",
+    "artifacts": 0,
+    "ends": 1
+  },
+  {
+    "n": 11,
+    "cancel": "CANCELLING",
+    "final": "CANCELLED",
+    "artifacts": 0,
+    "ends": 1
+  },
+  {
+    "n": 12,
+    "cancel": "CANCELLING",
+    "final": "CANCELLED",
+    "artifacts": 0,
+    "ends": 1
+  },
+  {
+    "n": 13,
+    "cancel": "SUCCEEDED",
+    "final": "SUCCEEDED",
+    "artifacts": 1,
+    "ends": 1
+  },
+  {
+    "n": 14,
+    "cancel": "CANCELLING",
+    "final": "CANCELLED",
+    "artifacts": 0,
+    "ends": 1
+  },
+  {
+    "n": 15,
+    "cancel": "CANCELLING",
+    "final": "CANCELLED",
+    "artifacts": 0,
+    "ends": 1
+  },
+  {
+    "n": 16,
+    "cancel": "CANCELLING",
+    "final": "CANCELLED",
+    "artifacts": 0,
+    "ends": 1
+  },
+  {
+    "n": 17,
+    "cancel": "CANCELLING",
+    "final": "CANCELLED",
+    "artifacts": 0,
+    "ends": 1
+  },
+  {
+    "n": 18,
+    "cancel": "CANCELLING",
+    "final": "CANCELLED",
+    "artifacts": 0,
+    "ends": 1
+  },
+  {
+    "n": 19,
+    "cancel": "CANCELLING",
+    "final": "CANCELLED",
+    "artifacts": 0,
+    "ends": 1
+  },
+  {
+    "n": 20,
+    "cancel": "CANCELLING",
+    "final": "CANCELLED",
+    "artifacts": 0,
+    "ends": 1
+  }
+]

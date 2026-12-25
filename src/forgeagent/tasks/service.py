@@ -1,5 +1,6 @@
 """PostgreSQL owns execution. Broker messages and snapshots never grant a lease."""
 
+import asyncio
 import json
 from dataclasses import dataclass
 from datetime import timedelta
@@ -26,6 +27,8 @@ from forgeagent.db.schema import (
 )
 from forgeagent.runner.contracts import RunRequest
 from forgeagent.runner.workspace import PROFILES, RunError, digest, module_for
+
+from . import storage
 
 Row = dict[str, Any]
 FINAL = ("SUCCEEDED", "FAILED", "CANCELLED", "TIMED_OUT")
@@ -77,11 +80,14 @@ async def locked(c: AsyncConnection, tid: UUID) -> Row:
     if not pid:
         raise missing()
     status = await lock_project(c, pid)
-    row = dict(
+    result = (
         (await c.execute(sa.select(tasks).where(tasks.c.id == tid).with_for_update()))
         .mappings()
-        .one()
+        .one_or_none()
     )
+    if not result:
+        raise missing()
+    row = dict(result)
     row["allowed"] = status == "active" and await role(c, pid, row["creator"]) in (
         "Owner",
         "Developer",
@@ -133,6 +139,7 @@ async def event(
         "candidate",
         "verified",
         "finished",
+        "fallback",
     }:
         update = update.where(
             tasks.c.state == "RUNNING",
@@ -195,8 +202,22 @@ async def revoke(
         await cancel_locked(c, dict(row), user, request)
 
 
+async def revoke_approver(
+    c: AsyncConnection, pid: UUID, uid: UUID, actor: UUID, request: UUID
+) -> None:
+    query = sa.select(tasks).where(
+        tasks.c.project_id == pid,
+        tasks.c.state == "RUNNING",
+        tasks.c.workflow["approver"].as_string() == str(uid),
+    )
+    for row in (await c.execute(query.with_for_update())).mappings():
+        await cancel_locked(c, dict(row), actor, request)
+
+
 async def authorize(c: AsyncConnection, t: Row, user: UUID) -> None:
     member = await role(c, t["project_id"], user)
+    if await c.scalar(sa.select(projects.c.status).filter_by(id=t["project_id"])) == "deleting":
+        raise missing()
     if member != "Owner" and not (member == "Developer" and t["creator"] == user):
         raise missing()
 
@@ -225,6 +246,28 @@ class TaskService:
         self.db = db
 
     async def create(self, pid: UUID, user: UUID, key: str, params: Row, request: UUID) -> UUID:
+        if params.get("mode") == "reverify" and params.get("parent_task_id"):
+            async with self.db.connect() as c:
+                prior_row = (
+                    (
+                        await c.execute(
+                            sa.select(tasks).filter_by(
+                                id=UUID(str(params["parent_task_id"])), project_id=pid
+                            )
+                        )
+                    )
+                    .mappings()
+                    .one_or_none()
+                )
+                if not prior_row:
+                    raise missing()
+                await authorize(c, dict(prior_row), user)
+                expired = await c.scalar(
+                    sa.select(events.c.created_at + seconds(604800) <= clock()).filter_by(
+                        task_id=prior_row["id"], seq=prior_row["seq"]
+                    )
+                )
+            await storage.check(dict(prior_row, expired=expired))
         async with self.db.begin() as c:
             status = await lock_project(c, pid)
             member = await role(c, pid, user)
@@ -288,6 +331,11 @@ class TaskService:
                 if params["mode"] == "reverify":
                     if (
                         prior["state"] != "SUCCEEDED"
+                        or not await c.scalar(
+                            sa.select(events.c.created_at + seconds(604800) > clock()).filter_by(
+                                task_id=prior["id"], seq=prior["seq"]
+                            )
+                        )
                         or digest(prior["patch"].encode()) != prior["patch_hash"]
                     ):
                         raise Problem(409, "NOT_PUBLISHED", "无可复测补丁")
@@ -507,40 +555,73 @@ class TaskService:
     async def restore(self, lease: Lease) -> Row | None:
         async with self.db.begin() as c:
             t = await guard(c, lease)
-            if not t["checkpoint"]:
-                return None
-            cp = (
-                (
-                    await c.execute(
-                        sa.select(checkpoints).where(
-                            checkpoints.c.id == t["checkpoint"], checkpoints.c.task_id == lease.task
+            cid = t["checkpoint"]
+            seen: set[UUID] = set()
+            while cid:
+                if cid in seen or len(seen) >= 128:
+                    raise ValueError("invalid ancestry")
+                seen.add(cid)
+                cp = (
+                    (
+                        await c.execute(
+                            sa.select(checkpoints).where(
+                                checkpoints.c.id == cid,
+                                checkpoints.c.task_id == lease.task,
+                                checkpoints.c.attempt <= lease.attempt,
+                            )
                         )
                     )
+                    .mappings()
+                    .one_or_none()
                 )
-                .mappings()
-                .one()
-            )
-            payload: Row = cp["payload"]
-            if (
-                fingerprint(payload) != cp["digest"]
-                or payload["revision"] != lease.revision
-                or payload["graph"] not in ("inventory-v1", "repair-v2")
-                or (
-                    payload.get("plan")
-                    and fingerprint(payload["plan"]) != t["workflow"].get("plan_hash")
-                )
-            ):
+                if not cp:
+                    raise ValueError("missing checkpoint")
+                payload: Row = cp["payload"]
+                if isinstance(payload, dict) and fingerprint(payload) == cp["digest"]:
+                    if (
+                        payload.get("revision") != lease.revision
+                        or payload.get("graph") not in ("inventory-v1", "repair-v2")
+                        or payload.get("thread_id", str(lease.task)) != str(lease.task)
+                    ):
+                        raise ValueError("incompatible checkpoint")
+                    if not payload.get("plan") or fingerprint(payload["plan"]) == t["workflow"].get(
+                        "plan_hash"
+                    ):
+                        if cid != t["checkpoint"]:
+                            await event(c, t, "RUNNING", "fallback", checkpoint=cid)
+                            lease.version = t["seq"]
+                            lease.checkpoint = cid
+                        return payload
+                cid = cp["parent"]
+            if seen:
                 raise ValueError("invalid checkpoint")
-            return payload
+            return None
 
     async def finish(self, lease: Lease, report: Row, patch: str | None = None) -> None:
+        key = None
+        if patch is not None:
+            async with self.db.begin() as c:
+                await guard(c, lease)
+            if (
+                not patch
+                or len(patch.encode()) > 102400
+                or digest(patch.encode()) != report.get("patch_sha256")
+            ):
+                raise ValueError("invalid patch")
+            try:
+                key = await asyncio.to_thread(
+                    storage.put, lease.project, storage.bundle(lease.task, patch, report)
+                )
+            except OSError:
+                await self.finish(lease, {"error": "STORAGE_UNAVAILABLE"})
+                return
         async with self.db.begin() as c:
             t = await guard(c, lease)
             if patch is not None:
                 tests = report.get("tests", [])
                 last = tests[-3:]
                 if (
-                    t["phase"] != "verified"
+                    t["phase"] not in ("verified", "claimed", "fallback")
                     or not patch
                     or len(patch.encode()) > 102400
                     or digest(patch.encode()) != report.get("patch_sha256")
@@ -557,19 +638,37 @@ class TaskService:
                     or len({x["workspace"] for x in last}) != 1
                 ):
                     raise ValueError("invalid artifact")
-                cp = await c.scalar(
-                    sa.select(checkpoints.c.payload).where(
-                        checkpoints.c.id == t["checkpoint"],
-                        checkpoints.c.task_id == lease.task,
-                        checkpoints.c.attempt == lease.attempt,
+                row = (
+                    (
+                        await c.execute(
+                            sa.select(checkpoints).where(
+                                checkpoints.c.id == t["checkpoint"],
+                                checkpoints.c.task_id == lease.task,
+                                checkpoints.c.attempt
+                                == report.get("verified_attempt", lease.attempt),
+                            )
+                        )
                     )
+                    .mappings()
+                    .one_or_none()
                 )
+                if not row:
+                    raise ValueError("missing evidence")
+                cp = row["payload"]
                 if (
-                    not cp
-                    or cp["patch_hash"] != report["patch_sha256"]
-                    or cp["workspace"] != last[0]["workspace"]
+                    fingerprint(cp) != row["digest"]
+                    or cp.get("next_node") != "publish"
+                    or cp.get("patch_hash") != report["patch_sha256"]
+                    or cp.get("workspace") != last[0]["workspace"]
+                    or cp.get("tests") != tests
+                    or cp.get("image") != report.get("image")
+                    or (
+                        t["workflow"].get("approval")
+                        and t["workflow"].get("approved") != fingerprint(cp["plan"])
+                    )
                 ):
                     raise ValueError("invalid evidence")
+                t["workflow"]["object"] = key
             state = "SUCCEEDED" if patch else "FAILED"
             await event(
                 c,
@@ -577,6 +676,7 @@ class TaskService:
                 state,
                 "finished",
                 report=report,
+                workflow=t["workflow"],
                 patch=patch,
                 patch_hash=report.get("patch_sha256") if patch else None,
                 error=report.get("error"),
@@ -601,12 +701,18 @@ class TaskService:
                 or token != fingerprint(flow["plan"])
             ):
                 raise Problem(409, "STALE_APPROVAL", "计划或审批状态已变化")
-            cp = await c.scalar(
-                sa.select(checkpoints.c.payload).where(
-                    checkpoints.c.id == t["checkpoint"], checkpoints.c.task_id == tid
+            cp = (
+                await c.execute(
+                    sa.select(checkpoints.c.payload, checkpoints.c.digest).where(
+                        checkpoints.c.id == t["checkpoint"], checkpoints.c.task_id == tid
+                    )
                 )
-            )
-            if not cp or cp.get("plan") != flow["plan"]:
+            ).first()
+            if (
+                not cp
+                or fingerprint(cp.payload) != cp.digest
+                or cp.payload.get("plan") != flow["plan"]
+            ):
                 raise Problem(409, "STALE_APPROVAL", "计划与检查点不符")
             flow["wait_us"] += int((now - t["due"]).total_seconds() * 1000000)
             if not approve:
@@ -662,7 +768,13 @@ class TaskService:
             ids = list(await c.scalars(sa.select(tasks.c.id).where(tasks.c.state.not_in(FINAL))))
         for tid in ids:
             async with self.db.begin() as c:
-                t = await locked(c, tid)
+                try:
+                    t = await locked(c, tid)
+                except Problem as exc:
+                    if exc.status == 404:
+                        # A final task can disappear in a concurrent project purge.
+                        continue
+                    raise
                 now = (await c.execute(sa.select(clock()))).scalar_one()
                 state = t["state"]
                 if state in FINAL:

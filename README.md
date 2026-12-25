@@ -108,7 +108,8 @@ flowchart TB
 | 代码检索 | Recall@5 **82.67%**，MRR@10 **0.7067** | [逐题结果与查询计划](docs/evidence/phase4/ranking.json) · 30 道调试题中 25 道可回答题，使用本地哈希向量 |
 | 真实模型修复 | **1 次**调用，327 输入 / 73 输出 Token，估算 **$0.0001857** | [单题报告](docs/evidence/phase6/live.json) · 合成库存题，按试跑时高峰价估算 |
 | 离线修复回放 | 库存、闰年、分页 **3 题通过**，正常对照未发布补丁 | [隔离验收脚本](scripts/check_agent.py) · 固定模型输出，实际运行容器测试 |
-| 自动化检查 | **81** 项单测、**32** 项集成测试通过 | [阶段 6 验收记录](docs/progress.md) · [CI 配置](.github/workflows/ci.yml) |
+| 自动化检查 | **82** 项单测、**40** 项集成测试、**11** 项隔离测试通过 | [阶段 7 验收记录](docs/progress.md) · [CI 配置](.github/workflows/ci.yml) |
+| 故障恢复 | 专用进程终止 **15/15** 次成功重领，最长 **23.311 秒**。20 次取消竞态均只有一个终态 | [演练原始数据](docs/evidence/phase7/recovery.json) · [竞态逐项记录](docs/evidence/phase7/races.json) |
 
 5 道无答案调试题也都检索到了候选。因此系统在回答前还要检查证据是否足够。检索召回率不能直接解释为回答正确率。
 
@@ -257,6 +258,18 @@ uv run --frozen ruff format --check .
 uv run --frozen mypy src
 uv run --frozen pytest -q tests/unit
 uv run --frozen python scripts/check_database.py
+```
+
+### 阶段 7 故障演练
+
+新发布的补丁和报告写入本地卷。API、修复 Worker 和扫描器应使用相同的 `FORGEAGENT_VOLUME` 绝对路径，默认是仓库下的 `.forgeagent/artifacts`。只给这些服务访问权限。下载与复测有效期 7 天。启动 `uv run --frozen python -m forgeagent.tasks.relay scan` 会回收孤儿对象并执行已申请的项目删除，删除前请备份数据库和对应卷。
+
+仅在已审核的本地环境构建并验证 Runner 镜像后，单独执行下列命令。不要与 `FORGEAGENT_CHECK_TASKS` 同时启用。脚本只停止随机命名的专用测试栈，结束后清理 Compose 卷和临时产物目录。逐轮结果写入 `.forgeagent/recovery.json` 和 `.forgeagent/races.json`，后续演练会覆盖。容器重启与整机恢复的范围见[故障复盘](docs/phase7.md)。
+
+```powershell
+$env:FORGEAGENT_CHECK_RECOVERY = "1"
+try { uv run --frozen python scripts/check_database.py }
+finally { Remove-Item Env:FORGEAGENT_CHECK_RECOVERY }
 ```
 
 <details>

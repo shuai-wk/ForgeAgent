@@ -65,6 +65,19 @@ class DurableGraph(RepairGraph):
         self.edit = ""
         self.location: Row = {}
 
+    def tests(self) -> list[Row]:
+        tests = [
+            dict(
+                stage=x.stage,
+                result=x.verdict.result,
+                collected=x.verdict.collected,
+                workspace=x.grant.workspace_hash,
+                patch_hash=x.patch_hash,
+            )
+            for x in self.runner.receipts
+        ]
+        return tests
+
     async def snapshot(self, phase: str, next_node: str, patch: str = "") -> None:
         r = self.runner.receipts[-1]
         await self.service.save(
@@ -79,6 +92,9 @@ class DurableGraph(RepairGraph):
                 workspace=r.grant.workspace_hash,
                 result=r.verdict.result,
                 next_node=next_node,
+                tests=self.tests() if phase == "verified" else [],
+                verified_attempt=self.lease.attempt,
+                verified_patch=patch if phase == "verified" else "",
                 patch_hash=digest(patch.encode()),
                 action=self.action.model_dump() if self.action else None,
                 plan=self.plan,
@@ -265,6 +281,23 @@ async def execute(service: TaskService, lease: Lease, *, review: Gateway | None 
         module = module_for(lease.revision)
         flow = await service.workflow(lease)
         parent = await service.restore(lease)
+        if parent and parent.get("next_node") == "publish" and parent.get("verified_patch"):
+            await service.finish(
+                lease,
+                dict(
+                    attempt=lease.attempt,
+                    verified_attempt=parent["verified_attempt"],
+                    revision=lease.revision,
+                    tests=parent["tests"],
+                    patch_sha256=parent["patch_hash"],
+                    restored=True,
+                    parent_task_id=flow.get("parent_task_id"),
+                    mode=flow.get("mode", "repair"),
+                    image=parent["image"],
+                ),
+                parent["verified_patch"],
+            )
+            return
         info = SessionInfo(
             project_id=lease.project,
             module=cast(Literal["inventory", "dates", "pagination"], module),
@@ -295,16 +328,7 @@ async def execute(service: TaskService, lease: Lease, *, review: Gateway | None 
             client.consume = lambda grant, stage: service.start(lease, grant, stage)
             graph = DurableGraph(client, gateway, service, lease, parent, mcp, flow)
             patch = await graph.run()
-        tests = [
-            dict(
-                stage=x.stage,
-                result=x.verdict.result,
-                collected=x.verdict.collected,
-                workspace=x.grant.workspace_hash,
-                patch_hash=x.patch_hash,
-            )
-            for x in client.receipts
-        ]
+        tests = graph.tests()
         report = dict(
             attempt=lease.attempt,
             revision=lease.revision,

@@ -15,3 +15,14 @@ build/
 dist/
 .forgeagent/
 /fa-*/
+
+# Personal desktop launchers and machine-local settings
+/启动工作台.cmd
+/停止工作台.cmd
+/scripts/desktop_demo.py
+/.vscode/
+/.idea/
+/.vs/
+*.local
+*.local.*
+*.log
