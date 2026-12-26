@@ -38,6 +38,21 @@ span,h1{overflow-wrap:anywhere}#note{color:#982417}#actions{margin-top:22px}#mem
 #dialogue p,#binding{font-size:13px;margin-bottom:8px}
 #dialogue button{font-size:14px;overflow-wrap:anywhere}
 button:disabled{opacity:.55;cursor:wait}
+#inspect{font-size:14px;overflow-wrap:anywhere}
+#inspect h3{font-size:15px;margin:20px 0 8px}
+#inspect .trail{padding:0;margin:0;list-style:none;border-left:2px solid #afd5ca}
+.trail li{padding:4px 12px;position:relative}
+.trail li:before{content:"";width:8px;height:8px;border-radius:50%;background:#12836c;position:absolute;left:-5px;top:11px}
+.trail small{display:inline-block;min-width:76px;font-variant-numeric:tabular-nums}
+#inspect .bill{padding:12px;background:#edf5f2;border-radius:8px;margin:6px 0}
+#inspect pre{overflow:auto;max-height:380px;background:#f6f8f8;font:13px/1.7 monospace}
+#inspect code{display:block;width:max-content;min-width:100%;padding-inline:8px}
+#inspect .plus{background:#dbf6e6;color:#065e3f}
+#inspect .minus{background:#ffe6e3;color:#8c2b21}
+#inspect button{margin:4px 8px 4px 0;text-align:left}
+#inspect .bad{color:#94291f}
+#inspect .good{color:#086857}
+#inspect summary{cursor:pointer}
 </style>
 <header><strong><b>◈</b> ForgeAgent</strong><button id="logout" hidden>退出登录</button></header>
 <main>
@@ -86,6 +101,7 @@ button:disabled{opacity:.55;cursor:wait}
 <button id="reloadJobs" class="soft">刷新列表</button>
 <div id="jobList"></div>
 <div class="row" id="jobActions"></div>
+<div id="inspect"></div>
 <pre id="output" aria-live="polite"></pre>
 </div>
 </section></div></main>
@@ -142,6 +158,7 @@ function button(text,fn,style='soft'){
   node.textContent=text;node.onclick=act(fn);node.className=style;return node;
 }
 const states={active:'进行中',archived:'已归档 · 只读',deleting:'删除申请已受理 · 等待清理'};
+{% include "inspection.js" %}
 {% include "chat.js" %}
 {% include "indexing.js" %}
 let generation=0;
@@ -162,13 +179,17 @@ const failureAdvice={
   PATCH_POLICY_DENIED:'补丁超出允许范围，请检查目标文件和上下文。',
   TIMEOUT:'任务或审批已超时。请检查队列和审批时间。',
   LEASE_LOST:'执行进程失联且重试用尽。请先检查 Worker 健康状态。',
+  STORAGE_UNAVAILABLE:'存储写入失败。请检查剩余空间和存储服务，再重新修复。',
+  CHECKPOINT_INVALID:'找不到可恢复的检查点。请保留任务编号并重新修复。',
+  CIRCUIT_OPEN:'模型服务连续失败。请等待 30 秒后重试。',
+  TIMEOUT:'执行已超时。请检查队列和测试耗时，再重新修复。',
   MCP_EXIT:'工具进程退出。请检查运行环境和工具记录。',
   MCP_TIMEOUT:'工具未按时响应。请先检查服务负载。'
 };
 let isOwner=false;
 let feed;
 function stopFeed(){
-  feed?.close();feed=null;el('jobActions').replaceChildren();el('output').textContent='';
+  el('inspect').replaceChildren();feed?.close();feed=null;el('jobActions').replaceChildren();el('output').textContent='';
 }
 async function showJob(id,version){
   const path='/v1/tasks/'+id;
@@ -178,6 +199,7 @@ async function showJob(id,version){
   const out=el('output');
   out.textContent=job.state+' · '+id+'\n';
   const actions=el('jobActions'),flow=job.workflow;
+  const timeline=inspectJob(job,path);
   if(job.error)out.textContent+=(failureAdvice[job.error]||'执行未完成，请核对下方错误及工具记录。')+'\n';
   if(flow.plan)out.textContent+=JSON.stringify(flow.plan,null,2)+'\n';
   if(job.state==='WAITING_APPROVAL'&&isOwner){
@@ -188,7 +210,7 @@ async function showJob(id,version){
     }));
   }
   if(!job.can_cancel){
-    for(const kind of job.patch?['patch','report']:['report']){
+    for(const kind of job.expired?[]:job.patch?['patch','report']:['report']){
       const a=document.createElement('a');a.href=path+'/artifacts/'+kind;a.textContent=kind==='report'?'下载报告':'下载补丁';actions.append(a);
     }
     for(const mode of job.patch?['reverify','rerun']:['rerun']){
@@ -225,6 +247,7 @@ async function showJob(id,version){
   stream.addEventListener('task',act(async event=>{
     if(feed!==stream)return;
     const data=JSON.parse(event.data);
+    timeline(data);
     sessionStorage[cursor]=data.seq;
     out.textContent+=data.seq+' · '+data.state+' · '+data.phase+'\n';
     if(['SUCCEEDED','FAILED','CANCELLED','TIMED_OUT','WAITING_APPROVAL'].includes(data.state)&&data.seq>job.seq){

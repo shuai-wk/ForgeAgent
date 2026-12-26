@@ -11,6 +11,7 @@ from typing import Literal, cast
 
 from forgeagent.runner.workspace import RunError, Tree
 from forgeagent.tasks.service import Lease, TaskService, guard
+from forgeagent.telemetry import span
 
 from .tools import VERSION, Row, Scope
 
@@ -60,7 +61,8 @@ class Client:
         start = monotonic()
         record: Row = dict(tool=name, version=1, attempt=self.lease.attempt)
         try:
-            result = await self.rpc("tools/call", dict(name=name, arguments=args))
+            with span("repair.tool", tool=name):
+                result = await self.rpc("tools/call", dict(name=name, arguments=args))
             text = result["content"][0]["text"]
             record["bytes"] = len(text.encode())
             output: Row = json.loads(text)

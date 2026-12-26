@@ -27,6 +27,7 @@ from forgeagent.db.schema import (
 )
 from forgeagent.runner.contracts import RunRequest
 from forgeagent.runner.workspace import PROFILES, RunError, digest, module_for
+from forgeagent.telemetry import carrier
 
 from . import storage
 
@@ -52,6 +53,7 @@ class Lease:
     version: int
     revision: str
     checkpoint: UUID | None
+    parent_trace: str = ""
 
 
 class Paused(Exception):
@@ -306,6 +308,8 @@ class TaskService:
                 tools=[],
                 wait_us=0,
             )
+            if trace := carrier():
+                workflow["traceparent"] = trace
             if source := params.get("source_message_id"):
                 from forgeagent.qa.service import lookup
 
@@ -456,7 +460,15 @@ class TaskService:
                 lease=min(deadline, now + seconds(20)),
                 deadline=deadline,
             )
-            return Lease(tid, t["project_id"], n, t["seq"], t["revision"], t["checkpoint"])
+            return Lease(
+                tid,
+                t["project_id"],
+                n,
+                t["seq"],
+                t["revision"],
+                t["checkpoint"],
+                flow.get("traceparent", ""),
+            )
 
     async def heartbeat(self, lease: Lease) -> None:
         async with self.db.begin() as c:

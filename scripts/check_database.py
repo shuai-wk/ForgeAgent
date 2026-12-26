@@ -29,10 +29,27 @@ def main() -> None:
         "test",
     ]
 
+    showcase = os.getenv("FORGEAGENT_CHECK_SHOWCASE") == "1"
+    for name in list(env):
+        if name.startswith("FORGEAGENT_S3_"):
+            env.pop(name)
+    if showcase:
+        compose[4:4] = ["-f", str(ROOT / "deploy/demo.yaml")]
+        env.update(
+            FORGEAGENT_S3_ENDPOINT="http://127.0.0.1:15800",
+            FORGEAGENT_S3_BUCKET=project,
+            FORGEAGENT_S3_KEY="offline",
+            FORGEAGENT_S3_SECRET=secrets.token_hex(16),
+            FORGEAGENT_APP_PORT="58193",
+            FORGEAGENT_RERANK="1",
+        )
     recovery = os.getenv("FORGEAGENT_CHECK_RECOVERY") == "1"
+    restart = os.getenv("FORGEAGENT_CHECK_RESTART") == "1"
+    if restart and (recovery or os.getenv("FORGEAGENT_CHECK_TASKS") == "1"):
+        raise ValueError("restart requires a dedicated test stack")
     if recovery and os.getenv("FORGEAGENT_CHECK_TASKS") == "1":
         raise ValueError("run recovery and broker drills in separate disposable stacks")
-    if recovery:
+    if recovery or restart:
         compose[4:4] = ["-f", str(ROOT / "deploy/recovery.yaml")]
 
     def run(*args: str) -> None:
@@ -40,7 +57,7 @@ def main() -> None:
 
     python = sys.executable
     with TemporaryDirectory(prefix=project) as volume:
-        env["FORGEAGENT_VOLUME"] = volume
+        env["FORGEAGENT_VOLUME"] = str(Path(volume) / "published")
         if recovery:
             (ROOT / ".forgeagent").mkdir(exist_ok=True)
         try:
@@ -66,6 +83,7 @@ def main() -> None:
             )
             for action in (
                 ("upgrade", "0005"),
+                ("upgrade", "0006"),
                 ("upgrade", "head"),
                 ("current",),
                 ("downgrade", "base"),
@@ -74,6 +92,12 @@ def main() -> None:
             ):
                 print("alembic", *action, flush=True)
                 run(python, "-m", "alembic", *action)
+            if restart:
+                run(*compose, "up", "-d", "--wait", "broker")
+                run(python, "scripts/check_tasks.py", "interrupt")
+                run(*compose, "stop")
+                run(*compose, "up", "-d", "--wait", "db", "redis", "broker")
+                run(python, "scripts/check_tasks.py", "resume")
             if recovery:
                 run(*compose, "up", "-d", "--wait", "broker")
                 run(python, "scripts/check_recovery.py")
@@ -100,31 +124,43 @@ def main() -> None:
                 run(python, "scripts/check_tasks.py", "offline")
                 run(*compose, "up", "-d", "--wait", "--wait-timeout", "120", "broker")
                 run(python, "scripts/check_tasks.py", "recover")
+            if showcase:
+                run(*compose, "up", "-d", "--wait", "broker", "proxy", "s3test")
+                run(python, "scripts/check_objects.py")
+                if os.getenv("FORGEAGENT_CHECK_OTLP") == "1":
+                    from check_otlp import receiver
+
+                    env["FORGEAGENT_OBSERVE"] = "1"
+                    with receiver() as port:
+                        env["FORGEAGENT_OTLP_PORT"] = str(port)
+                        run(python, "scripts/check_dashboard.py")
+                    env.pop("FORGEAGENT_OBSERVE")
+                else:
+                    run(python, "scripts/check_dashboard.py")
+                env.pop("FORGEAGENT_S3_ENDPOINT")
+                env.pop("FORGEAGENT_RERANK")
             if os.getenv("FORGEAGENT_CHECK_UI") == "1":
                 run(python, "scripts/check_dashboard.py")
             if os.getenv("FORGEAGENT_CHECK_AGENT") == "1":
                 run(python, "scripts/check_agent.py")
                 dbcmd = (*compose, "exec", "-T", "db")
-                run(
-                    *dbcmd,
-                    "pg_dump",
-                    "-U",
-                    "forgeagent",
-                    "-Fc",
-                    "-f",
-                    "/tmp/backup.dump",
-                    "forgeagent_test",
+                import showcase as deployment
+
+                deployment.HOME = Path(volume) / "ops"
+                deployment.VOLUME = Path(volume) / "published"
+                deployment.BACKUPS = deployment.HOME / "backups"
+                deployment.COMPOSE = compose
+                os.environ.update(
+                    {k: env[k] for k in ("FORGEAGENT_TEST_PASSWORD", "FORGEAGENT_TEST_PORT")}
                 )
-                run(*dbcmd, "createdb", "-U", "forgeagent", "restore_test")
-                run(
-                    *dbcmd,
-                    "pg_restore",
-                    "-U",
-                    "forgeagent",
-                    "-e",
-                    "-d",
-                    "restore_test",
-                    "/tmp/backup.dump",
+                deployment.backup()
+                deployment.restore()
+                stored = deployment.VOLUME
+                restored = deployment.HOME / "restored-artifacts"
+                bundles = [p for p in stored.rglob("*") if p.is_file()]
+                assert bundles and all(
+                    p.read_bytes() == (restored / p.relative_to(stored)).read_bytes()
+                    for p in bundles
                 )
 
                 def manifest(database: str) -> bytes:
@@ -144,7 +180,7 @@ def main() -> None:
                     )
 
                 original = manifest("forgeagent_test")
-                assert original and original == manifest("restore_test")
+                assert original and original == manifest("showcase_restore")
                 print("Backup restored: task manifests match", flush=True)
             run(python, "-m", "pytest", "-q", "--tb=short", "tests/integration")
             if os.getenv("FORGEAGENT_EVAL_INDEX") == "1":

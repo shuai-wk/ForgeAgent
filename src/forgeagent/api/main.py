@@ -1,18 +1,21 @@
 """Local FastAPI server. Liveness never depends on credentials."""
 
+import asyncio
 import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from uuid import uuid4
 
+import sqlalchemy as sa
 from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from fastapi.templating import Jinja2Templates
 from redis.asyncio import Redis
 from redis.asyncio.retry import Retry
 from redis.backoff import NoBackoff
+from redis.exceptions import RedisError
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import create_async_engine
 from starlette.datastructures import MutableHeaders
@@ -20,10 +23,12 @@ from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from forgeagent.db.config import test_database_url
+from forgeagent.db.schema import events
+from forgeagent.db.schema import tasks as jobs
 from forgeagent.runner.workspace import PROFILES
 
 from . import auth, chat, indexes, projects, tasks
-from .common import Cache, Problem, Resources
+from .common import Cache, Problem, Resources, resources
 
 
 @asynccontextmanager
@@ -144,6 +149,45 @@ async def home(request: Request) -> Response:
             ],
         },
     )
+
+
+@app.get("/v1/health/ready")
+async def ready(request: Request) -> JSONResponse:
+    r = resources(request)
+    try:
+        async with asyncio.timeout(3):
+            async with r.db.connect() as c:
+                if await c.scalar(sa.text("select version_num from alembic_version")) != "0007":
+                    raise ValueError
+            await r.cache.client.ping()
+    except (TimeoutError, SQLAlchemyError, ValueError, OSError, RedisError):
+        return JSONResponse({"status": "unavailable"}, 503)
+    return JSONResponse({"status": "ready"})
+
+
+@app.get("/internal/metrics", include_in_schema=False)
+async def metrics(request: Request) -> PlainTextResponse:
+    if (
+        os.getenv("FORGEAGENT_OBSERVE") != "1"
+        or request.headers.get("authorization")
+        != "Bearer " + os.getenv("FORGEAGENT_METRICS_TOKEN", "")
+        or not os.getenv("FORGEAGENT_METRICS_TOKEN")
+    ):
+        return PlainTextResponse("", 404)
+    async with resources(request).db.connect() as c:
+        lines = ["# TYPE forgeagent_tasks gauge"]
+        for state, n in await c.execute(
+            sa.select(jobs.c.state, sa.func.count()).group_by(jobs.c.state)
+        ):
+            lines.append(f'forgeagent_tasks{{state="{state}"}} {n}')
+        lines.append("# TYPE forgeagent_recovery_events gauge")
+        for phase, n in await c.execute(
+            sa.select(events.c.phase, sa.func.count())
+            .where(events.c.phase.in_(["lease_lost", "fallback", "cleanup_pending"]))
+            .group_by(events.c.phase)
+        ):
+            lines.append(f'forgeagent_recovery_events{{phase="{phase}"}} {n}')
+    return PlainTextResponse(chr(10).join(lines) + chr(10))
 
 
 @app.get("/healthz")

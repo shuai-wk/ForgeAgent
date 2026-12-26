@@ -92,6 +92,39 @@ async def check(mode: str) -> None:
     svc = TaskService(db)
     redis = Redis(host="127.0.0.1", port=int(os.getenv("FORGEAGENT_REDIS_PORT", "56379")))
     try:
+        if mode == "interrupt":
+            await seed(svc, 1)
+            while await pump(db, redis):
+                pass
+            async with workers("exit_after_plan") as children:
+                assert await asyncio.wait_for(children[0].wait(), 100) == 71
+            async with db.connect() as c:
+                assert (await c.execute(sa.select(tasks.c.state, tasks.c.phase))).one() == (
+                    "RUNNING",
+                    "planned",
+                )
+            print("Interrupted active repair at committed plan", flush=True)
+            return
+        if mode == "resume":
+            from forgeagent.db.schema import events
+            from forgeagent.tasks.storage import check as verify
+
+            async with workers("repair"):
+                await drain(svc, redis, 180)
+            async with db.connect() as c:
+                row = (await c.execute(sa.select(tasks))).mappings().one()
+                assert (
+                    row["state"] == "SUCCEEDED"
+                    and row["attempt"] == 2
+                    and row["report"]["restored"]
+                )
+                assert list(
+                    await c.scalars(sa.select(events.c.state).where(events.c.state.in_(FINAL)))
+                ) == ["SUCCEEDED"]
+                assert await c.scalar(sa.select(sa.func.count()).select_from(calls)) == 1
+            await verify(dict(row, expired=False))
+            print("Recovered active repair, one decision and one publication", flush=True)
+            return
         if mode == "offline":
             await seed(svc, 1)
             await seed(svc, 1)
@@ -220,7 +253,7 @@ def worker(kind: str) -> None:
 
 if __name__ == "__main__":
     mode = sys.argv[1]
-    if mode in ("offline", "recover"):
+    if mode in ("offline", "recover", "interrupt", "resume"):
         asyncio.run(check(mode))
     else:
         worker(mode)

@@ -1,0 +1,32 @@
+{
+  "schema": "0007",
+  "fixture": "4d46ab29696b9fdae8178ea54169e8b93144872b5d9e7403c24173f86848e4fe",
+  "samples": {
+    "inventory": {
+      "revision": "83fff35db75b3f1b7102757d68caa92bf0c7bce5",
+      "base": "25a0dd80dff532c3f005aeb188744323fade8d37ae2bfd878522f473c17dd285"
+    },
+    "dates": {
+      "revision": "045211eac0854223e56069f03007fe7ebfa64218",
+      "base": "dea62be5a668fe027701716952d80165c8e70576f33cbf354fea24e696d4c894"
+    },
+    "pagination": {
+      "revision": "bf8ed9cde58171f92458c0ab44fbc2fa8f2d78c3",
+      "base": "eb1a5aa50df149204b60a26dca69a2f2b9d7aed59ad11b834abccfc54d404c5c"
+    }
+  },
+  "image": "sha256:11304cd167a2186b26b45f4aba4a9637cb0d736a4a47abc0a1ae93272591a92e",
+  "lock": "a4edeb89d00171c2198284bacb96d87d5097693d524bf6f90ec40a1d5ccfdb57",
+  "python": "3.12.16",
+  "platform": "Windows",
+  "cpu_count": 12,
+  "rerank": "1",
+  "mode": "replay",
+  "external_calls": 0,
+  "usd_limit": 0,
+  "seed": null,
+  "slots": 2,
+  "storage": "local",
+  "observability": "1",
+  "source": "7835a7ec881fd51c7fac589e2fcde46d8ff58dbdeb4848cc85621f3c75aceccc"
+}

@@ -1,5 +1,6 @@
 """Short transactions around a provider call. No model I/O under row locks."""
 
+from datetime import timedelta
 from decimal import Decimal
 from uuid import UUID
 
@@ -10,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from forgeagent.llm.contracts import GatewayError, Reservation, Usage
 from forgeagent.tasks.service import Lease, guard
 
-from .schema import budgets, calls, projects
+from .schema import budgets, calls, circuits, projects
 
 
 class PostgresLedger:
@@ -121,6 +122,23 @@ class PostgresLedger:
                     or cost + entry.reserved_cost > limit["max_cost"]
                 ):
                     raise GatewayError("BUDGET_EXHAUSTED")
+            if entry.provider != "replay":
+                await conn.execute(
+                    insert(circuits).values(provider=entry.provider).on_conflict_do_nothing()
+                )
+                route = circuits.c.provider == entry.provider
+                state = (
+                    await conn.execute(sa.select(circuits).where(route).with_for_update())
+                ).one()
+                if state.until:
+                    now = (await conn.execute(sa.select(sa.func.clock_timestamp()))).scalar_one()
+                    if now < state.until:
+                        raise GatewayError("CIRCUIT_OPEN")
+                    await conn.execute(
+                        circuits.update()
+                        .where(route)
+                        .values(probe=entry.request_id, until=now + timedelta(seconds=90))
+                    )
             statement = insert(calls).values(**entry.model_dump(), status="RESERVED")
             inserted = await conn.scalar(statement.on_conflict_do_nothing().returning(c.request_id))
             if inserted is None:
@@ -139,6 +157,7 @@ class PostgresLedger:
                 await guard(conn, self.lease)
             result = await conn.execute(
                 calls.update()
+                .returning(calls.c.provider, calls.c.created_at)
                 .where(
                     calls.c.request_id == request_id,
                     calls.c.status == "RESERVED",
@@ -152,5 +171,30 @@ class PostgresLedger:
                     error_code=error,
                 )
             )
-            if result.rowcount != 1:
+            record = result.first()
+            if not record:
                 raise GatewayError("RESERVATION_NOT_OPEN")
+            if record.provider == "replay":
+                return
+            route = circuits.c.provider == record.provider
+            state = (await conn.execute(sa.select(circuits).where(route).with_for_update())).first()
+            if (
+                not state
+                or (state.until and state.probe != request_id)
+                or (state.opened and record.created_at < state.opened)
+            ):
+                return
+            if error == "INTERRUPTED" and not state.probe:
+                return
+            failures = state.failures + 1 if error in ("TIMEOUT", "TRANSIENT", "INTERRUPTED") else 0
+            now = sa.func.clock_timestamp()
+            await conn.execute(
+                circuits.update()
+                .where(route)
+                .values(
+                    failures=failures,
+                    probe=None,
+                    until=now + timedelta(seconds=30) if failures >= 5 else None,
+                    opened=now if failures >= 5 or state.probe else state.opened,
+                )
+            )

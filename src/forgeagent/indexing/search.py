@@ -3,6 +3,7 @@
 import asyncio
 import json
 import math
+import os
 from collections import Counter
 from time import perf_counter
 from typing import Any
@@ -169,11 +170,19 @@ async def search(
     channels, ids = await asyncio.gather(asyncio.to_thread(lexical, rows, query), vector())
     if ids is not None:
         channels["vector"] = ids
+    from forgeagent.llm.rerank import refine
+
+    enabled = os.getenv("FORGEAGENT_RERANK") == "1"
+    items = fuse(rows, channels, max(top_k, 12) if enabled else top_k)
+    metadata: Row = dict(mode="disabled", elapsed_ms=0)
+    if enabled:
+        items, metadata = await refine(items, query)
     return dict(
+        rerank=metadata,
         version_id=vid,
         generation=job["generation"],
         revision=job["revision"],
         mode="hybrid" if ids is not None else "lexical_only",
-        items=fuse(rows, channels, top_k),
+        items=items[:top_k],
         elapsed_ms=round((perf_counter() - start) * 1000, 3),
     )

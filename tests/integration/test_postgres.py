@@ -23,7 +23,7 @@ async def engine():
     try:
         async with db.connect() as conn:
             assert await conn.scalar(sa.text("select current_database()")) == "forgeagent_test"
-            assert await conn.scalar(sa.text("select version_num from alembic_version")) == "0006"
+            assert await conn.scalar(sa.text("select version_num from alembic_version")) == "0007"
         yield db
     finally:
         await db.dispose()
@@ -187,3 +187,34 @@ async def test_trial_preserves_authorization_across_runs(engine):
     with pytest.raises(GatewayError, match="GRANT_MISMATCH"):
         async with trial(project, uuid4(), 2, Decimal("0.02")):
             pytest.fail("increasing an existing grant should fail")
+
+
+async def test_provider_circuit(engine):
+    from forgeagent.db.schema import circuits
+
+    provider = uuid4().hex
+
+    def request(pair):
+        return entry(*pair).model_copy(update=dict(provider=provider, reserved_cost=Decimal("0")))
+
+    a, b = await seed(engine), await seed(engine)
+    ledger = PostgresLedger(engine)
+    for _ in range(5):
+        item = request(a)
+        await ledger.reserve(item)
+        await ledger.finish(item.request_id, None, None, 2, "TRANSIENT")
+    with pytest.raises(GatewayError, match="CIRCUIT_OPEN"):
+        await PostgresLedger(engine).reserve(request(b))
+    async with engine.begin() as c:
+        await c.execute(
+            circuits.update().where(circuits.c.provider == provider).values(until=sa.func.now())
+        )
+    candidates = [request(a), request(b)]
+    outcomes = await asyncio.gather(
+        *(PostgresLedger(engine).reserve(x) for x in candidates), return_exceptions=True
+    )
+    assert sorted(map(str, outcomes)) == ["CIRCUIT_OPEN", "None"]
+    await ledger.finish(
+        candidates[outcomes.index(None)].request_id, None, None, 2, "INVALID_OUTPUT"
+    )
+    await ledger.reserve(request(b))

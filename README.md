@@ -108,7 +108,7 @@ flowchart TB
 | 代码检索 | Recall@5 **82.67%**，MRR@10 **0.7067** | [逐题结果与查询计划](docs/evidence/phase4/ranking.json) · 30 道调试题中 25 道可回答题，使用本地哈希向量 |
 | 真实模型修复 | **1 次**调用，327 输入 / 73 输出 Token，估算 **$0.0001857** | [单题报告](docs/evidence/phase6/live.json) · 合成库存题，按试跑时高峰价估算 |
 | 离线修复回放 | 库存、闰年、分页 **3 题通过**，正常对照未发布补丁 | [隔离验收脚本](scripts/check_agent.py) · 固定模型输出，实际运行容器测试 |
-| 自动化检查 | **82** 项单测、**40** 项集成测试、**11** 项隔离测试通过 | [阶段 7 验收记录](docs/progress.md) · [CI 配置](.github/workflows/ci.yml) |
+| 自动化检查 | **85** 项单测、**42** 项集成测试、**11** 项隔离测试通过 | [阶段 8 验收记录](docs/progress.md) · [CI 配置](.github/workflows/ci.yml) |
 | 故障恢复 | 专用进程终止 **15/15** 次成功重领，最长 **23.311 秒**。20 次取消竞态均只有一个终态 | [演练原始数据](docs/evidence/phase7/recovery.json) · [竞态逐项记录](docs/evidence/phase7/races.json) |
 
 5 道无答案调试题也都检索到了候选。因此系统在回答前还要检查证据是否足够。检索召回率不能直接解释为回答正确率。
@@ -174,7 +174,17 @@ uv run --frozen forgeagent repair --mode replay
 
 <a id="web"></a>
 
-## 部署本机工作台
+## 阶段 8 · 持久化工作台
+
+完成依赖同步和镜像构建后，打开 Docker Desktop，在仓库目录运行以下命令。请先停止占用相同端口的工作台。此模式使用独立的本地卷，保留账号和项目，不迁移原临时演示数据。
+
+```powershell
+uv run --frozen python scripts/showcase.py serve
+```
+
+看到启动提示后打开 [工作台](http://localhost:58194/)。选择修复任务即可查看时间线、版本之间的派生关系、增删行、每轮失败项、复测结果和模型用量。按 Ctrl+C 停止。下次使用相同命令启动。备份、恢复到副本、精排开关和观测面板见[部署说明](docs/deployment.md)。[阶段 8 登记](docs/phase8.md)列出了适用范围和验证限制。
+
+## 临时工作台
 
 完成上面的镜像构建后，启动数据库、Redis 和 RabbitMQ，再由前台脚本启动 API、Relay、扫描器和各队列 Worker。**只需选择一种终端**，在同一终端内依次执行。无需创建 `.env`。
 
@@ -248,7 +258,7 @@ docker compose -p forgeagent-demo --profile test down --volumes
 
 ## 测试与排障
 
-提交前使用以下检查。最后一条命令创建临时 PostgreSQL 和 Redis，验证 `0005 → 0006`、降级、空库重建和结构一致性，跑完集成测试后自动清理。不要与演示栈同时启动。
+提交前使用以下检查。最后一条命令创建临时 PostgreSQL 和 Redis，验证 `0005 → 0006 → 0007`、降级、空库重建和结构一致性，跑完集成测试后自动清理。不要与演示栈同时启动。
 
 ```sh
 uv lock --check

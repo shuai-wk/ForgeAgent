@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import os
 import re
 from time import time
 from uuid import UUID, uuid4
@@ -48,6 +49,10 @@ def collect(pid: UUID, keep: set[str], before: float) -> int:
             ):
                 path.unlink(missing_ok=True)
                 removed += 1
+    if os.getenv("FORGEAGENT_S3_ENDPOINT"):
+        from .objects import collect_remote
+
+        removed += collect_remote(pid, keep, before)
     return removed
 
 
@@ -100,16 +105,101 @@ async def purge(db: AsyncEngine, pid: UUID) -> None:
         )
 
 
+async def expire_content(db: AsyncEngine, pid: UUID) -> None:
+    """Erase all copies of expired repair content, retaining hashes and final cursors."""
+    async with db.begin() as c:
+        await lock_project(c, pid)
+        final = (
+            sa.select(tasks.c.id)
+            .join(events, sa.and_(events.c.task_id == tasks.c.id, events.c.seq == tasks.c.seq))
+            .where(
+                tasks.c.project_id == pid,
+                tasks.c.state.in_(FINAL),
+                events.c.created_at <= clock() - seconds(604800),
+                tasks.c.workflow["redacted"].as_boolean().is_(None),
+            )
+            .limit(50)
+        )
+        ids = list(await c.scalars(final))
+        remote_ids = (
+            list(
+                await c.scalars(
+                    sa.select(tasks.c.id).where(
+                        tasks.c.id.in_(ids), tasks.c.workflow["object"].as_string().like("s3:%")
+                    )
+                )
+            )
+            if ids
+            else []
+        )
+        if ids:
+            await c.execute(checkpoints.delete().where(checkpoints.c.task_id.in_(ids)))
+            await c.execute(
+                tasks.update()
+                .where(tasks.c.id.in_(ids))
+                .values(
+                    patch=sa.case((tasks.c.state == "SUCCEEDED", ""), else_=None),
+                    report=None,
+                    checkpoint=None,
+                    workflow={"redacted": True},
+                )
+            )
+        if remote_ids:
+            await c.execute(
+                tasks.update()
+                .where(tasks.c.id.in_(remote_ids))
+                .values(workflow={"redacted": True, "remote": True})
+            )
+        old = (
+            sa.select(events.c.task_id, events.c.seq)
+            .join(tasks)
+            .where(
+                tasks.c.project_id == pid,
+                tasks.c.state.in_(FINAL),
+                events.c.seq < tasks.c.seq,
+                events.c.created_at < clock() - seconds(2592000),
+            )
+            .limit(500)
+        )
+        pairs = (await c.execute(old)).tuples().all()
+        if pairs:
+            for table in (outbox, events):
+                await c.execute(
+                    table.delete().where(sa.tuple_(table.c.task_id, table.c.seq).in_(pairs))
+                )
+        await c.execute(
+            audit.delete().where(
+                audit.c.project_id == pid, audit.c.created_at < clock() - seconds(2592000)
+            )
+        )
+
+
 async def maintain(db: AsyncEngine, redis: Redis) -> None:
     async with db.connect() as c:
         ids = list(await c.scalars(sa.select(projects.c.id)))
     for pid in ids:
+        await expire_content(db, pid)
         before = time() - 3600
         async with db.connect() as c:
             deleting = await c.scalar(sa.select(projects.c.status).filter_by(id=pid)) == "deleting"
             if deleting and await c.scalar(
                 sa.select(tasks.c.id).where(tasks.c.project_id == pid, tasks.c.state.not_in(FINAL))
             ):
+                continue
+            if (
+                deleting
+                and not os.getenv("FORGEAGENT_S3_ENDPOINT")
+                and await c.scalar(
+                    sa.select(tasks.c.id).where(
+                        tasks.c.project_id == pid,
+                        sa.or_(
+                            tasks.c.workflow["object"].as_string().like("s3:%"),
+                            tasks.c.workflow["remote"].as_boolean().is_(True),
+                        ),
+                    )
+                )
+            ):
+                logging.warning("remote_cleanup_pending project=%s", pid)
                 continue
             keys = await c.scalars(
                 sa.select(tasks.c.workflow["object"].as_string())

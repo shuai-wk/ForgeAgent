@@ -25,6 +25,7 @@ from forgeagent.runner.workspace import (
     digest,
     module_for,
 )
+from forgeagent.telemetry import span
 
 from .service import Lease, Lost, Paused, Row, TaskService, fingerprint
 
@@ -358,9 +359,15 @@ async def consume(
     lease = await service.claim(tid, generation, worker)
     if not lease:
         return
-    work = asyncio.create_task(
-        execute(service, lease) if review is None else execute(service, lease, review=review)
-    )
+
+    async def run_attempt(active: Lease) -> None:
+        with span("repair.attempt", active.parent_trace):
+            if review is None:
+                await execute(service, active)
+            else:
+                await execute(service, active, review=review)
+
+    work = asyncio.create_task(run_attempt(lease))
     try:
         while not work.done():
             if not (await asyncio.wait([work], timeout=5))[0]:

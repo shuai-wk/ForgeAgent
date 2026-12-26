@@ -1,0 +1,6 @@
+apiVersion: 1
+providers:
+  - name: ForgeAgent
+    type: file
+    options:
+      path: /otel-lgtm/forgeagent.json

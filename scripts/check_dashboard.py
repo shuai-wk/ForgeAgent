@@ -12,7 +12,11 @@ from task_demo import services
 
 
 def main() -> None:
-    origin = "http://localhost:58193"
+    origin = (
+        "http://localhost:58194"
+        if os.getenv("FORGEAGENT_CHECK_SHOWCASE") == "1"
+        else "http://localhost:58193"
+    )
     os.environ.update(
         FORGEAGENT_JWT_SECRET=secrets.token_hex(32),
         FORGEAGENT_DEMO_REGISTER="1",
@@ -33,7 +37,13 @@ def main() -> None:
         with sync_playwright() as driver:
             browser = driver.chromium.launch(channel=os.getenv("FORGEAGENT_BROWSER", "msedge"))
             page = browser.new_page(viewport={"width": 390, "height": 844})
+            streams = set()
+            page.on(
+                "request",
+                lambda req: streams.add(req.url.split("?")[0]) if "/events?" in req.url else None,
+            )
             page.goto(origin)
+            assert page.request.get(origin + "/v1/health/ready").ok
             member = secrets.token_hex(10)
             for user in [member, secrets.token_hex(10)]:
                 page.locator("#username").fill(user)
@@ -54,7 +64,10 @@ def main() -> None:
             page.get_by_role("button", name="取消任务").click()
             expect(page.locator("#output")).to_contain_text("CANCELLED")
             page.on("dialog", lambda dialog: dialog.accept())
-            if os.getenv("FORGEAGENT_CHECK_TASKS") == "1":
+            if (
+                os.getenv("FORGEAGENT_CHECK_TASKS") == "1"
+                or os.getenv("FORGEAGENT_CHECK_SHOWCASE") == "1"
+            ):
                 with services(api=False):
                     page.locator("#catalog").select_option(index=1)
                     page.locator("#import").click()
@@ -99,6 +112,10 @@ def main() -> None:
                     page.get_by_role("button", name="批准计划").click(timeout=60000)
                     expect(page.locator("#output")).to_contain_text("patch_sha256", timeout=100000)
                     expect(page.locator("#output")).to_contain_text("SUCCEEDED")
+                    expect(page.locator("#inspect .trail")).to_contain_text("验证通过")
+                    expect(page.locator("#inspect .bill")).to_contain_text("离线回放")
+                    expect(page.locator("#inspect .plus").first).to_be_visible()
+                    expect(page.locator("#inspect")).to_contain_text("独立验收")
                     expect(page.locator("#output")).to_contain_text("acceptance")
                     expect(page.get_by_role("link", name="下载补丁")).to_be_visible()
                     with page.expect_download() as download:
@@ -108,7 +125,27 @@ def main() -> None:
                     expect(page.locator("#output")).to_contain_text(sha256(published).hexdigest())
                     page.get_by_role("button", name="查看候选与工具记录").click()
                     expect(page.locator("#output")).to_contain_text("apply_patch")
-                    print("Browser to Runner and back passed", flush=True)
+                    for kind in ("messages", "tasks"):
+                        urls = [url for url in streams if f"/{kind}/" in url]
+                        assert urls, kind
+                        for url in urls:
+                            response = page.request.get(url)
+                            assert response.ok
+                            ids = [
+                                int(line[3:])
+                                for line in response.text().splitlines()
+                                if line.startswith("id:")
+                            ]
+                            assert ids == list(range(1, len(ids) + 1)) and ids
+                            if len(ids) > 5:
+                                resumed = page.request.get(url, headers={"Last-Event-ID": "5"})
+                                assert [
+                                    int(line[3:])
+                                    for line in resumed.text().splitlines()
+                                    if line.startswith("id:")
+                                ] == ids[5:]
+                            assert page.request.get(url + f"?after={ids[-1]}").status == 204
+                    print("Browser to Runner and back passed, SSE cursors verified", flush=True)
             page.locator("#archive").click()
             expect(page.locator("#status")).to_contain_text("已归档")
             expect(page.locator("#add")).to_be_hidden()

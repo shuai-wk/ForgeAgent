@@ -15,6 +15,7 @@ from forgeagent.db.schema import calls, events, tasks
 from forgeagent.runner.workspace import PROFILES, digest, module_for
 from forgeagent.tasks import storage
 from forgeagent.tasks.service import FINAL, Row, TaskService, authorize
+from forgeagent.telemetry import span
 
 from .auth import Actor, Input, check_session
 from .common import Problem, missing, resources
@@ -42,13 +43,14 @@ async def create(
     key: Annotated[str, Header(alias="Idempotency-Key", pattern=r"^[A-Za-z0-9_.-]{1,100}$")],
 ) -> Row:
     await authorized(request, who, pid)
-    tid = await TaskService(resources(request).db).create(
-        pid,
-        who.user,
-        key,
-        body.model_dump(mode="json", exclude_defaults=True),
-        request.state.request_id,
-    )
+    with span("repair.submit"):
+        tid = await TaskService(resources(request).db).create(
+            pid,
+            who.user,
+            key,
+            body.model_dump(mode="json", exclude_defaults=True),
+            request.state.request_id,
+        )
     return {"task_id": tid}
 
 
@@ -155,9 +157,43 @@ async def detail(request: Request, who: Actor, tid: UUID) -> Row:
     else:
         await storage.check(t)
     async with resources(request).db.connect() as c:
-        count = await c.scalar(
-            sa.select(sa.func.count()).select_from(calls).where(calls.c.task_id == tid)
-        )
+        history = (
+            await c.execute(
+                sa.select(
+                    events.c.seq,
+                    events.c.phase,
+                    events.c.state,
+                    events.c.attempt,
+                    events.c.created_at,
+                )
+                .where(events.c.task_id == tid, events.c.seq <= t["seq"])
+                .order_by(events.c.seq)
+            )
+        ).mappings()
+        usage = list((await c.execute(sa.select(calls).where(calls.c.task_id == tid))).mappings())
+        count = len(usage)
+        costs = []
+        for mode in ("replay", "external"):
+            group = [x for x in usage if (x["provider"] == "replay") == (mode == "replay")]
+            if group:
+                costs.append(
+                    dict(
+                        mode=mode,
+                        calls=len(group),
+                        settled=str(
+                            sum(x["actual_cost"] for x in group if x["status"] == "SETTLED")
+                        ),
+                        unknown=sum(x["status"] == "UNKNOWN" for x in group),
+                        pending=sum(x["status"] == "RESERVED" for x in group),
+                        held=str(
+                            sum(x["reserved_cost"] for x in group if x["status"] != "SETTLED")
+                        ),
+                        tokens=sum(
+                            (x["input_tokens"] or 0) + (x["output_tokens"] or 0) for x in group
+                        ),
+                    )
+                )
+
     return {
         key: t[key]
         for key in (
@@ -177,10 +213,18 @@ async def detail(request: Request, who: Actor, tid: UUID) -> Row:
             "patch",
         )
     } | {
+        "trace_id": t["workflow"]["traceparent"].split("-")[1]
+        if t["workflow"].get("traceparent")
+        else None,
         "calls": count,
+        "costs": costs,
+        "timeline": [dict(x) for x in history],
+        "expired": bool(t["expired"]),
         "can_cancel": t["state"] not in FINAL,
         "workflow": {
-            k: v for k, v in t["workflow"].items() if k not in ("frozen", "versions", "object")
+            k: v
+            for k, v in t["workflow"].items()
+            if k not in ("frozen", "versions", "object", "traceparent", "remote")
         },
     }
 

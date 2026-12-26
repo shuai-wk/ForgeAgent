@@ -1,0 +1,56 @@
+{
+  "uid": "forgeagent",
+  "title": "ForgeAgent · 修复执行",
+  "schemaVersion": 39,
+  "refresh": "10s",
+  "time": {
+    "from": "now-30m",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "提交、执行与工具调用 · 计数器",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "h": 9,
+        "w": 24
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (operation) (forgeagent_operations_total)",
+          "legendFormat": "{{operation}}"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "执行异常 · 计数器",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 9,
+        "h": 9,
+        "w": 24
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (operation) (forgeagent_operations_total{outcome=\"error\"})",
+          "legendFormat": "{{operation}}"
+        }
+      ]
+    }
+  ]
+}

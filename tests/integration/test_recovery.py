@@ -28,6 +28,7 @@ from forgeagent.tasks.service import FINAL, Lost, Paused, TaskService, clock, se
 @pytest.fixture(autouse=True)
 def volume(tmp_path, monkeypatch):
     monkeypatch.setenv("FORGEAGENT_VOLUME", str(tmp_path))
+    monkeypatch.delenv("FORGEAGENT_S3_ENDPOINT", raising=False)
 
 
 async def control(svc, pid, owner):
@@ -127,6 +128,27 @@ async def test_volume(client, monkeypatch):
         )
     assert (await client.get(download, headers=h)).status_code == 410
     assert (await client.get(path, headers=h)).json()["patch"] is None
+    await maintain(svc.db, app.state.resources.cache.client)
+    async with svc.db.connect() as c:
+        row = (await c.execute(sa.select(tasks).filter_by(id=lease.task))).one()
+        assert (
+            row.patch == ""
+            and row.patch_hash == digest(patch.encode())
+            and row.workflow == {"redacted": True}
+            and not row.report
+        )
+        assert not await c.scalar(sa.select(checkpoints.c.id).filter_by(task_id=lease.task))
+    async with svc.db.begin() as c:
+        await c.execute(
+            events.update()
+            .where(events.c.task_id == lease.task)
+            .values(created_at=clock() - seconds(2592001))
+        )
+    await maintain(svc.db, app.state.resources.cache.client)
+    async with svc.db.connect() as c:
+        assert list(await c.scalars(sa.select(events.c.state).filter_by(task_id=lease.task))) == [
+            "SUCCEEDED"
+        ]
     lease, report, patch = await control(svc, pid, owner)
 
     def full(*args):
@@ -409,3 +431,20 @@ async def crash_during_cleanup():
 
 if __name__ == "__main__":
     asyncio.run(crash_during_cleanup())
+
+
+async def test_observation(client, monkeypatch):
+    monkeypatch.setenv("FORGEAGENT_METRICS_TOKEN", "synthetic")
+    monkeypatch.setenv("FORGEAGENT_OBSERVE", "1")
+    assert (await client.get("/v1/health/ready")).status_code == 200
+    assert (await client.get("/internal/metrics")).status_code == 404
+    svc, pid, owner, h = await setup(client)
+    lease, report, patch = await control(svc, pid, owner)
+    await svc.finish(lease, report, patch)
+    metrics = await client.get("/internal/metrics", headers={"Authorization": "Bearer synthetic"})
+    assert (
+        metrics.status_code == 200 and "SUCCEEDED" in metrics.text and str(pid) not in metrics.text
+    )
+    body = (await client.get(f"/v1/tasks/{lease.task}", headers=h)).json()
+    assert [x["phase"] for x in body["timeline"]][-2:] == ["verified", "finished"]
+    assert body["costs"] == [] and "object" not in body["workflow"]

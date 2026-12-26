@@ -80,7 +80,7 @@ async function indexes(project,version,wanted){
     if(!current())return;
     hits.replaceChildren();code.textContent='';
     const hint=document.createElement('p');
-    hint.textContent=(data.mode==='hybrid'?'混合检索':'向量不可用，已降级')+' · '+data.elapsed_ms+' ms · '+(data.items.length?data.items.length+' 条结果':'证据不足');
+    hint.textContent=(data.mode==='hybrid'?'混合检索':'向量不可用，已降级')+(data.rerank?.mode==='local-v1'?' · 本地精排':data.rerank?.mode==='disabled'?'':' · 精排降级')+' · '+data.elapsed_ms+' ms · '+(data.items.length?data.items.length+' 条结果':'证据不足');
     hits.append(hint);
     for(const r of data.items){
       const meta=document.createElement('p');

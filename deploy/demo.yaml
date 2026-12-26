@@ -1,0 +1,32 @@
+services:
+  proxy:
+    image: nginx:1.28-alpine@sha256:a8b39bd9cf0f83869a2162827a0caf6137ddf759d50a171451b335cecc87d236
+    ports: ["127.0.0.1:58194:80"]
+    environment:
+      APP_PORT: ${FORGEAGENT_APP_PORT:-8000}
+    volumes:
+      - ./deploy/nginx.conf.template:/etc/nginx/templates/default.conf.template:ro
+    mem_limit: 96m
+    cpus: 0.5
+  s3test:
+    image: motoserver/moto:5.1.11@sha256:8ca337023ebaa5c0b8b33503b178d4db3326fca184551d6f47b07b8dd8532644
+    ports: ["127.0.0.1:15800:5000"]
+    mem_limit: 384m
+    cpus: 1
+  observe:
+    image: grafana/otel-lgtm:0.11.10@sha256:09d8c3ce4f3a5f2f5b1ef7a3cc526a7e03b608aeef3ea1c67c912df43b2690c9
+    environment:
+      ENABLE_LOGS_GRAFANA: "true"
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - ./deploy/dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/forgeagent.yaml:ro
+      - ./deploy/forgeagent.json:/otel-lgtm/forgeagent.json:ro
+    ports:
+      - "127.0.0.1:53000:3000"
+      - "127.0.0.1:54318:4318"
+    mem_limit: 2g
+    cpus: 2

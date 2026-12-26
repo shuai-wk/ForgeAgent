@@ -37,6 +37,7 @@ jobs:
       - name: Empty database, downgrade and replay
         run: |
           uv run --frozen alembic upgrade 0005
+          uv run --frozen alembic upgrade 0006
           uv run --frozen alembic upgrade head
           uv run --frozen alembic downgrade base
           uv run --frozen alembic upgrade head

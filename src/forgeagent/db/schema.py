@@ -20,6 +20,16 @@ def quota_columns() -> list[SchemaItem]:
     ]
 
 
+circuits = sa.Table(
+    "provider_circuits",
+    metadata,
+    sa.Column("provider", sa.String(128), primary_key=True),
+    sa.Column("failures", sa.Integer, nullable=False, server_default="0"),
+    sa.Column("until", timestamp),
+    sa.Column("probe", sa.Uuid),
+    sa.Column("opened", timestamp),
+)
+
 projects = sa.Table(
     "projects",
     metadata,

@@ -20,6 +20,10 @@ def bundle(task: UUID, patch: str, report: dict[str, Any]) -> bytes:
 
 
 def put(project: UUID, data: bytes) -> str:
+    if os.getenv("FORGEAGENT_S3_ENDPOINT"):
+        from .objects import transfer
+
+        return transfer(project, data)
     directory = root() / project.hex
     directory.mkdir(parents=True, exist_ok=True)
     if directory.resolve() != directory:
@@ -35,6 +39,11 @@ def put(project: UUID, data: bytes) -> str:
 
 
 def verify(project: UUID, key: str, data: bytes) -> None:
+    if key.startswith("s3:"):
+        from .objects import transfer
+
+        transfer(project, data, key[3:])
+        return
     path = root() / project.hex / UUID(key).hex
     if (
         path.resolve() != path

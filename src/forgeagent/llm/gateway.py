@@ -149,7 +149,7 @@ class Gateway:
         try:
             await self.ledger.reserve(entry)
             try:
-                result = await self._generate(request, p, entry, inputs, schema)
+                result = await self._generate(request, p, entry, inputs, schema, until)
             except GatewayError as e:
                 failure = str(e) in ("TRANSIENT", "TIMEOUT")
                 raise
@@ -163,7 +163,13 @@ class Gateway:
             self.circuit.leave(epoch, failure)
 
     async def _generate[T: BaseModel](
-        self, request: ChatRequest, p: Profile, entry: Reservation, inputs: int, schema: type[T]
+        self,
+        request: ChatRequest,
+        p: Profile,
+        entry: Reservation,
+        inputs: int,
+        schema: type[T],
+        until: float,
     ) -> T:
         start = monotonic()
         usage: Usage | None = None
@@ -186,7 +192,7 @@ class Gateway:
             error = str(exc)
             raise
         except asyncio.CancelledError:
-            error = "INTERRUPTED"
+            error = "TIMEOUT" if asyncio.get_running_loop().time() >= until else "INTERRUPTED"
             raise
         finally:
             cost = p.cost(usage.input_tokens, usage.output_tokens) if usage else None
